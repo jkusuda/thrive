@@ -1,0 +1,48 @@
+name: thrive
+description: Grow a garden from what you're grateful for.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Garden scene
+  flame: ^1.18.0
+
+  # Backend
+  supabase_flutter: ^2.5.0
+
+  # Monetization
+  superwallkit_flutter: ^2.4.12
+
+  # Auth
+  sign_in_with_apple: ^8.0.0
+
+  # Notifications
+  flutter_local_notifications: ^21.0.0
+
+  # State
+  provider: ^6.1.2
+
+  # Local storage
+  shared_preferences: ^2.3.1
+
+  # Utilities
+  intl: ^0.20.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/sprites/plants/
+    - assets/sprites/decor/
+    - assets/sprites/ground/
