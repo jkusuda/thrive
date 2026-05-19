@@ -44,4 +44,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 env.json
+.env.json
 .vscode/launch.json
+.claude
+.design
+ARCHITECTURE.md

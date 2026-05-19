@@ -19,8 +19,7 @@ dependencies:
   # Monetization
   superwallkit_flutter: ^2.4.12
 
-  # Auth
-  sign_in_with_apple: ^8.0.0
+  # Auth — Apple sign-in and native Google SDK added when iOS ships
 
   # Notifications
   flutter_local_notifications: ^21.0.0
@@ -34,6 +33,9 @@ dependencies:
   # Utilities
   intl: ^0.20.2
 
+  # Typography (Caveat, Patrick Hand, Nunito for the cozy AC aesthetic)
+  google_fonts: ^6.2.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -42,7 +44,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  assets:
-    - assets/sprites/plants/
-    - assets/sprites/decor/
-    - assets/sprites/ground/
+  # Sprite assets re-enable once MagicaVoxel exports land. UI mockups use CustomPainter for now.
+  # assets:
+  #   - assets/sprites/plants/
+  #   - assets/sprites/decor/
+  #   - assets/sprites/ground/
