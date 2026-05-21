@@ -8,8 +8,8 @@ import '../providers/entries_provider.dart';
 import '../providers/placements_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/plant_preview.dart';
-import '../widgets/tab_bar.dart';
+import '../widgets/common/plant_preview.dart';
+import '../widgets/common/tab_bar.dart';
 
 class JournalScreen extends StatefulWidget {
   final ValueChanged<AppTab> onTabChange;

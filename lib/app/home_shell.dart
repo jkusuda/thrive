@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../screens/garden_screen.dart';
 import '../screens/journal_screen.dart';
 import '../screens/shop_screen.dart';
-import '../widgets/tab_bar.dart';
+import '../widgets/common/tab_bar.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});

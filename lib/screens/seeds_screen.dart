@@ -4,9 +4,9 @@ import 'package:provider/provider.dart';
 import '../providers/profile_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/chunky_button.dart';
-import '../widgets/seed_accent.dart';
-import '../widgets/seed_pill.dart';
+import '../widgets/common/chunky_button.dart';
+import '../widgets/common/seed_accent.dart';
+import '../widgets/common/seed_pill.dart';
 
 /// Balance-hero seeds sheet. Shown as a modal bottom sheet over the garden.
 /// Pulls the live balance from [EntriesProvider]; pass [balance] to override.

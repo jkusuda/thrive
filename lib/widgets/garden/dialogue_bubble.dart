@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../theme/palette.dart';
-import '../theme/text_styles.dart';
+import '../../theme/palette.dart';
+import '../../theme/text_styles.dart';
 
 /// Cream speech bubble with an optional triangular tail. Matches `HiDialogue`.
 class DialogueBubble extends StatelessWidget {

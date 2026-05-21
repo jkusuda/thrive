@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../theme/palette.dart';
-import '../theme/text_styles.dart';
+import '../../theme/palette.dart';
+import '../../theme/text_styles.dart';
 
 enum AppTab { journal, garden, shop }
 

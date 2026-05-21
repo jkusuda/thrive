@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../core/lighting/sun_state.dart';
-import '../providers/lighting_provider.dart';
+import '../../core/lighting/sun_state.dart';
+import '../../providers/lighting_provider.dart';
 
 /// Sky gradient background for the garden / entry / onboarding screens.
 /// Colors track the current [SunState] from [LightingProvider], so the

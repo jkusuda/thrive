@@ -7,11 +7,11 @@ import 'package:provider/provider.dart';
 import '../providers/entries_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/chunky_button.dart';
-import '../widgets/iso_chunk.dart';
-import '../widgets/leaf_accent.dart';
-import '../widgets/seed_accent.dart';
-import '../widgets/sky_scene.dart';
+import '../widgets/common/chunky_button.dart';
+import '../widgets/common/iso_chunk.dart';
+import '../widgets/common/leaf_accent.dart';
+import '../widgets/common/seed_accent.dart';
+import '../widgets/common/sky_scene.dart';
 
 class EntryScreen extends StatelessWidget {
   const EntryScreen({super.key});

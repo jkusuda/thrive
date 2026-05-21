@@ -11,7 +11,7 @@ import 'providers/lighting_provider.dart';
 import 'providers/placements_provider.dart';
 import 'providers/profile_provider.dart';
 import 'theme/palette.dart';
-import 'widgets/plant_preview.dart';
+import 'widgets/common/plant_preview.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

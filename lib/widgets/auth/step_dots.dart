@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/palette.dart';
+import '../../theme/palette.dart';
 
 /// Three-dot progress indicator for the onboarding flow.
 /// Active dot expands to 22px wide; inactive dots stay 7px.

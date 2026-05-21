@@ -1,7 +1,7 @@
 import 'package:flutter/painting.dart';
 
 import '../../models/entry.dart';
-import '../../widgets/tier_marker.dart';
+import '../../widgets/common/tier_marker.dart';
 import '../scoring/tier.dart';
 
 /// A single plant species in the catalog.

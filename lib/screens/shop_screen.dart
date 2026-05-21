@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/chunky_button.dart';
-import '../widgets/seed_pill.dart';
-import '../widgets/tab_bar.dart';
-import '../widgets/tier_marker.dart';
+import '../widgets/common/chunky_button.dart';
+import '../widgets/common/seed_pill.dart';
+import '../widgets/common/tab_bar.dart';
+import '../widgets/common/tier_marker.dart';
 
 enum _ShopSection { decorations, bundles }
 

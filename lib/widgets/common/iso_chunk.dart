@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/palette.dart';
+import '../../theme/palette.dart';
 import 'tier_marker.dart';
 
 /// Decorative 2D-iso "plant" stand-in used by the auth-flow scenes

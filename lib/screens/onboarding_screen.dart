@@ -6,13 +6,13 @@ import 'package:provider/provider.dart';
 import '../core/auth_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/apple_sign_in_button.dart';
-import '../widgets/chunky_button.dart';
-import '../widgets/google_sign_in_button.dart';
-import '../widgets/iso_chunk.dart';
-import '../widgets/leaf_accent.dart';
-import '../widgets/sky_scene.dart';
-import '../widgets/step_dots.dart';
+import '../widgets/auth/apple_sign_in_button.dart';
+import '../widgets/common/chunky_button.dart';
+import '../widgets/auth/google_sign_in_button.dart';
+import '../widgets/common/iso_chunk.dart';
+import '../widgets/common/leaf_accent.dart';
+import '../widgets/common/sky_scene.dart';
+import '../widgets/auth/step_dots.dart';
 
 const _kOnbPlants = <PlacedPlant>[
   PlacedPlant(i: 1, j: 1, color: Palette.petalYellow),

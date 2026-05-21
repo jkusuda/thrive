@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../core/plants/plant_species.dart';
-import '../core/scoring/tier.dart';
-import '../models/entry.dart';
-import '../models/placement.dart';
-import '../providers/placements_provider.dart';
-import '../theme/palette.dart';
-import '../theme/text_styles.dart';
-import 'close_button.dart';
-import 'plant_preview.dart';
+import '../../core/plants/plant_species.dart';
+import '../../core/scoring/tier.dart';
+import '../../models/entry.dart';
+import '../../models/placement.dart';
+import '../../providers/placements_provider.dart';
+import '../../theme/palette.dart';
+import '../../theme/text_styles.dart';
+import '../common/close_button.dart';
+import '../common/plant_preview.dart';
 
 
 

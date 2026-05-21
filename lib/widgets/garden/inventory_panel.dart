@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
-import '../core/inventory_view.dart';
-import '../core/scoring/tier.dart';
-import '../models/entry.dart';
-import '../theme/palette.dart';
-import '../theme/text_styles.dart';
-import 'close_button.dart';
-import 'plant_preview.dart';
-import 'tier_marker.dart';
+import '../../core/inventory_view.dart';
+import '../../core/scoring/tier.dart';
+import '../../models/entry.dart';
+import '../../theme/palette.dart';
+import '../../theme/text_styles.dart';
+import '../common/close_button.dart';
+import '../common/plant_preview.dart';
+import '../common/tier_marker.dart';
 
 enum _InventoryTab { plants, decorations }
 

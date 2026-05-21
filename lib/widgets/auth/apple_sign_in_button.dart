@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/palette.dart';
+import '../../theme/palette.dart';
 
 /// Black pill button that matches the Apple HIG "Sign in with Apple" style.
 /// Reused with a different [label] on the returning-user login screen.

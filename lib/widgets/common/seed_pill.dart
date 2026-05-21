@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/profile_provider.dart';
-import '../theme/palette.dart';
+import '../../providers/profile_provider.dart';
+import '../../theme/palette.dart';
 
 /// Pill chip showing the user's current seed balance.
 /// Reads the total from [ProfileProvider]; pass [amount] to override

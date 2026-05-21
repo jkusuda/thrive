@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../theme/palette.dart';
+import '../../theme/palette.dart';
 
 /// White pill button matching the Apple HIG "Sign in" style — Google variant.
 /// Reused with a different [label] on the returning-user login screen.

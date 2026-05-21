@@ -4,8 +4,8 @@ import 'package:provider/provider.dart';
 import '../core/auth_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/chunky_button.dart';
-import '../widgets/close_button.dart';
+import '../widgets/common/chunky_button.dart';
+import '../widgets/common/close_button.dart';
 import 'login_screen.dart';
 import 'onboarding_screen.dart';
 

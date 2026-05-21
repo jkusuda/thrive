@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/palette.dart';
+import '../../theme/palette.dart';
 
 /// Small circular close button used across sheets and overlays.
 class CircleCloseButton extends StatelessWidget {

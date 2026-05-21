@@ -52,6 +52,3 @@ flutter:
     - assets/models/plants/
     - assets/models/decor/
     - assets/models/ground/
-    - assets/sprites/plants/
-    - assets/sprites/decor/
-    - assets/sprites/ground/

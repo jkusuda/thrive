@@ -22,8 +22,8 @@ import 'package:flutter_scene/scene.dart' as scene3d;
 import 'package:provider/provider.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-import '../core/plants/plant_species.dart';
-import '../core/scoring/tier.dart';
+import '../../core/plants/plant_species.dart';
+import '../../core/scoring/tier.dart';
 import 'tier_marker.dart';
 
 /// Render-once-per-session cache. Keys by species id; values are

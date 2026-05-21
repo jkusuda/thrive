@@ -6,11 +6,11 @@ import 'package:provider/provider.dart';
 import '../core/auth_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/apple_sign_in_button.dart';
-import '../widgets/seed_pill.dart';
-import '../widgets/google_sign_in_button.dart';
-import '../widgets/iso_chunk.dart';
-import '../widgets/seed_accent.dart';
+import '../widgets/auth/apple_sign_in_button.dart';
+import '../widgets/common/seed_pill.dart';
+import '../widgets/auth/google_sign_in_button.dart';
+import '../widgets/common/iso_chunk.dart';
+import '../widgets/common/seed_accent.dart';
 
 const _kLoginPlants = <PlacedPlant>[
   PlacedPlant(i: 1, j: 1, color: Palette.petalYellow),

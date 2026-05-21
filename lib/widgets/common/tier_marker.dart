@@ -6,8 +6,8 @@
 
 import 'package:flutter/material.dart';
 
-import '../core/scoring/tier.dart';
-import '../theme/palette.dart';
+import '../../core/scoring/tier.dart';
+import '../../theme/palette.dart';
 
 /// Color used to represent a plant of the given quality tier. Same palette
 /// as the colored cubes that voxel_grid.dart paints into the 3D grid.
