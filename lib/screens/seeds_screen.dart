@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/entries_provider.dart';
+import '../providers/profile_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
 import '../widgets/chunky_button.dart';
@@ -17,7 +17,7 @@ class SeedsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final value = balance ?? context.watch<EntriesProvider>().totalSeeds;
+    final value = balance ?? context.watch<ProfileProvider>().seedBalance;
 
     return Container(
       decoration: const BoxDecoration(

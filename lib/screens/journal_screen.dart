@@ -2,15 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../core/scoring/tier.dart';
+import '../core/plants/plant_species.dart';
 import '../models/entry.dart';
 import '../providers/entries_provider.dart';
 import '../providers/placements_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/gear_pill.dart';
-import '../widgets/home_indicator.dart';
-import '../widgets/mini_plant.dart';
+import '../widgets/plant_preview.dart';
 import '../widgets/tab_bar.dart';
 
 class JournalScreen extends StatefulWidget {
@@ -66,9 +64,14 @@ class _JournalScreenState extends State<JournalScreen> {
         DateTime(_viewedMonth.year, _viewedMonth.month + 1, 0).day;
     final isCurrentMonth =
         now.year == _viewedMonth.year && now.month == _viewedMonth.month;
-    final today = isCurrentMonth ? now.day : -1;
+    final isFutureMonth = _viewedMonth.year > now.year ||
+        (_viewedMonth.year == now.year && _viewedMonth.month > now.month);
+    // today == -1  → past month (all days selectable)
+    // today == 0   → future month (all in-month days blocked)
+    // today == N   → current month (days > N blocked)
+    final today = isCurrentMonth ? now.day : (isFutureMonth ? 0 : -1);
 
-    final selectedEntry = _selectedDay == null ? null : byDay[_selectedDay!];
+    final selectedEntries = _selectedDay == null ? null : byDay[_selectedDay!];
 
     return Stack(
       children: [
@@ -83,59 +86,63 @@ class _JournalScreenState extends State<JournalScreen> {
             ),
           ),
         ),
-        SafeArea(
-          bottom: false,
+        // Column pins the navbar to the bottom; Expanded+SingleChildScrollView
+        // fills the remaining space so there's never a floating content area.
+        Positioned.fill(
           child: Column(
             children: [
-              _Header(
-                month: _viewedMonth,
-                onPrev: () => _stepMonth(-1),
-                onNext: () => _stepMonth(1),
-              ),
-              const SizedBox(height: 6),
-              Center(child: _TodayChip(onTap: _jumpToToday)),
-              const SizedBox(height: 6),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Text(
-                  '${byDay.length} ${byDay.length == 1 ? "entry" : "entries"}'
-                  ' this month',
-                  style: AppText.patrickHand(size: 13, color: Palette.ink2),
-                  textAlign: TextAlign.center,
+              Expanded(
+                child: SafeArea(
+                  bottom: false,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      children: [
+                        _Header(
+                          month: _viewedMonth,
+                          onPrev: () => _stepMonth(-1),
+                          onNext: () => _stepMonth(1),
+                        ),
+                        const SizedBox(height: 6),
+                        Center(child: _TodayChip(onTap: _jumpToToday)),
+                        const SizedBox(height: 6),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: Text(
+                            '${byDay.length} ${byDay.length == 1 ? "entry" : "entries"}'
+                            ' this month',
+                            style: AppText.patrickHand(size: 13, color: Palette.ink2),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const _DayLabels(),
+                        const SizedBox(height: 6),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: _CalendarGrid(
+                            startCol: startCol,
+                            daysInMonth: daysInMonth,
+                            today: today,
+                            byDay: byDay,
+                            selected: _selectedDay,
+                            onSelect: _selectDay,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        if (selectedEntries != null && selectedEntries.isNotEmpty)
+                          _SelectedDayList(
+                            entries: selectedEntries,
+                            placedEntryIds: placedEntryIds,
+                          )
+                        else if (_selectedDay != null)
+                          _EmptyDayCard(month: _viewedMonth, day: _selectedDay!),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              const _DayLabels(),
-              const SizedBox(height: 6),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: _CalendarGrid(
-                  startCol: startCol,
-                  daysInMonth: daysInMonth,
-                  today: today,
-                  byDay: byDay,
-                  placedEntryIds: placedEntryIds,
-                  selected: _selectedDay,
-                  onSelect: _selectDay,
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (selectedEntry != null)
-                _SelectedDayCard(entry: selectedEntry)
-              else if (_selectedDay != null)
-                _EmptyDayCard(month: _viewedMonth, day: _selectedDay!),
-              const Spacer(),
-            ],
-          ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: Column(
-            children: [
               BottomTabBar(active: AppTab.journal, onTap: widget.onTabChange),
-              const HomeIndicator(),
             ],
           ),
         ),
@@ -143,14 +150,14 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
-  /// Latest entry per day-of-month in the viewed month.
-  Map<int, Entry> _groupByDayOfMonth(List<Entry> entries, DateTime month) {
-    final out = <int, Entry>{};
+  /// All entries per day-of-month in the viewed month, newest-first.
+  Map<int, List<Entry>> _groupByDayOfMonth(
+      List<Entry> entries, DateTime month) {
+    final out = <int, List<Entry>>{};
     for (final e in entries) {
       final local = e.createdAt.toLocal();
       if (local.year != month.year || local.month != month.month) continue;
-      // entries is newest-first; keep the first one we see for each day.
-      out.putIfAbsent(local.day, () => e);
+      out.putIfAbsent(local.day, () => []).add(e);
     }
     return out;
   }
@@ -172,28 +179,20 @@ class _Header extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const GearPill(size: 32),
-          Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _NavCircle(label: '‹', onTap: onPrev),
-                const SizedBox(width: 10),
-                Text(
-                  DateFormat('MMMM yyyy').format(month),
-                  style: AppText.caveat(
-                    size: 26,
-                    weight: FontWeight.w700,
-                    color: Palette.ink,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                _NavCircle(label: '›', onTap: onNext),
-              ],
+          _NavCircle(label: '‹', onTap: onPrev),
+          const SizedBox(width: 10),
+          Text(
+            DateFormat('MMMM yyyy').format(month),
+            style: AppText.caveat(
+              size: 26,
+              weight: FontWeight.w700,
+              color: Palette.ink,
             ),
           ),
-          const SizedBox(width: 32),
+          const SizedBox(width: 10),
+          _NavCircle(label: '›', onTap: onNext),
         ],
       ),
     );
@@ -300,8 +299,7 @@ class _CalendarGrid extends StatelessWidget {
   final int startCol;
   final int daysInMonth;
   final int today;
-  final Map<int, Entry> byDay;
-  final Set<String> placedEntryIds;
+  final Map<int, List<Entry>> byDay;
   final int? selected;
   final ValueChanged<int> onSelect;
 
@@ -310,7 +308,6 @@ class _CalendarGrid extends StatelessWidget {
     required this.daysInMonth,
     required this.today,
     required this.byDay,
-    required this.placedEntryIds,
     required this.selected,
     required this.onSelect,
   });
@@ -330,19 +327,20 @@ class _CalendarGrid extends StatelessWidget {
       itemBuilder: (_, i) {
         final day = i - startCol + 1;
         final inMonth = day >= 1 && day <= daysInMonth;
-        final entry = byDay[day];
-        final future = today > 0 && day > today;
+        final dayEntries = byDay[day];
+        // today==0 means future month → all in-month days are future.
+        // today>0 means current month → days after today are future.
+        // today==-1 means past month → no days are future.
+        final future = inMonth && (today == 0 || (today > 0 && day > today));
         final isToday = day == today;
-        final isPlanted = entry != null && placedEntryIds.contains(entry.id);
         return _CalendarCell(
           day: day,
           inMonth: inMonth,
-          entry: entry,
+          hasEntry: dayEntries != null,
           future: future,
           isToday: isToday,
           isSelected: inMonth && day == selected,
-          isPlanted: isPlanted,
-          onTap: inMonth ? () => onSelect(day) : null,
+          onTap: (inMonth && !future) ? () => onSelect(day) : null,
         );
       },
     );
@@ -352,32 +350,28 @@ class _CalendarGrid extends StatelessWidget {
 class _CalendarCell extends StatelessWidget {
   final int day;
   final bool inMonth;
-  final Entry? entry;
+  final bool hasEntry;
   final bool future;
   final bool isToday;
   final bool isSelected;
-  final bool isPlanted;
   final VoidCallback? onTap;
 
   const _CalendarCell({
     required this.day,
     required this.inMonth,
-    required this.entry,
+    required this.hasEntry,
     required this.future,
     required this.isToday,
     required this.isSelected,
-    required this.isPlanted,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final hasPlant = entry != null;
-
     Color? bgTop;
     Color? bgBottom;
     if (inMonth) {
-      if (hasPlant) {
+      if (hasEntry) {
         bgTop = Palette.leafChip;
         bgBottom = Palette.leafHi;
       } else if (!future) {
@@ -392,7 +386,7 @@ class _CalendarCell extends StatelessWidget {
             ? Border.all(color: Palette.mossDk, width: 2)
             : isToday
                 ? Border.all(color: Palette.mossDk, width: 2)
-                : hasPlant
+                : hasEntry
                     ? Border.all(color: Palette.moss, width: 1.5)
                     : future
                         ? null
@@ -411,7 +405,7 @@ class _CalendarCell extends StatelessWidget {
               : null,
           borderRadius: BorderRadius.circular(12),
           border: border,
-          boxShadow: hasPlant
+          boxShadow: hasEntry
               ? const [BoxShadow(color: Palette.moss, offset: Offset(0, 1))]
               : isToday
                   ? [
@@ -430,15 +424,13 @@ class _CalendarCell extends StatelessWidget {
                 child: CustomPaint(painter: _DashedBorderPainter()),
               ),
             if (inMonth)
-              Positioned(
-                top: 4,
-                left: 6,
+              Center(
                 child: Text(
                   '$day',
                   style: AppText.caveat(
-                    size: 13,
+                    size: 18,
                     weight: FontWeight.w700,
-                    color: hasPlant
+                    color: hasEntry
                         ? Palette.mossDk
                         : future
                             ? Palette.inkSoft
@@ -447,24 +439,12 @@ class _CalendarCell extends StatelessWidget {
                   ),
                 ),
               ),
-            if (hasPlant)
-              Center(
-                child: MiniPlant(
-                  kind: tierToPlantKind(entry!.qualityTier),
-                  tone: _toneForTier(entry!.qualityTier),
-                  size: 32,
-                ),
-              ),
-            if (isPlanted)
-              const Positioned(
-                right: 3,
-                bottom: 3,
-                child: _PlantedDot(),
-              ),
-            if (isToday && !hasPlant)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8),
+            if (isToday && !hasEntry)
+              Positioned(
+                bottom: 4,
+                left: 0,
+                right: 0,
+                child: Center(
                   child: Text(
                     'today',
                     style: AppText.caveat(
@@ -481,36 +461,6 @@ class _CalendarCell extends StatelessWidget {
     );
 
     return GestureDetector(onTap: onTap, child: cell);
-  }
-}
-
-Color _toneForTier(QualityTier t) => switch (t) {
-      QualityTier.sprout => Palette.leafLt,
-      QualityTier.common => Palette.petalYellow,
-      QualityTier.notable => Palette.petalPink,
-      QualityTier.rare => Palette.petalBlush,
-    };
-
-/// Small green dot rendered at the bottom-right of calendar cells whose
-/// entry has been planted in the garden.
-class _PlantedDot extends StatelessWidget {
-  const _PlantedDot();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 10,
-      height: 10,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Palette.mossSoft, Palette.mossDk],
-        ),
-        border: Border.all(color: Palette.paperHi, width: 1),
-      ),
-    );
   }
 }
 
@@ -546,118 +496,180 @@ class _DashedBorderPainter extends CustomPainter {
   bool shouldRepaint(covariant _DashedBorderPainter old) => false;
 }
 
-class _SelectedDayCard extends StatelessWidget {
-  final Entry entry;
-  const _SelectedDayCard({required this.entry});
+class _SelectedDayList extends StatelessWidget {
+  final List<Entry> entries;
+  final Set<String> placedEntryIds;
+  const _SelectedDayList({
+    required this.entries,
+    required this.placedEntryIds,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final created = entry.createdAt.toLocal();
-    final dateLabel = DateFormat('EEEE, MMM d').format(created);
-    final timeLabel = DateFormat.jm().format(created);
-    final tone = _toneForTier(entry.qualityTier);
-
+    // Every entry in the list belongs to the same day, so the date sits
+    // above as a single header. Each card carries only its time so the
+    // rows read uniformly.
+    final dayHeader =
+        DateFormat('EEEE, MMM d').format(entries.first.createdAt.toLocal());
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Palette.paperHi, Palette.paperLo],
-          ),
-          border: Border.all(color: Palette.inkLine, width: 1.5),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            const BoxShadow(color: Palette.inkSoft, offset: Offset(0, 3)),
-            BoxShadow(
-              color: Palette.scrimLight,
-              offset: const Offset(0, 6),
-              blurRadius: 16,
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Palette.leafChip, Palette.leafHi],
-                    ),
-                    border: Border.all(color: Palette.moss, width: 1.5),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Center(
-                    child: MiniPlant(
-                      kind: tierToPlantKind(entry.qualityTier),
-                      tone: tone,
-                      size: 36,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        dateLabel,
-                        style: AppText.caveat(
-                          size: 22,
-                          weight: FontWeight.w700,
-                          color: Palette.ink,
-                          height: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        timeLabel,
-                        style: AppText.patrickHand(
-                          size: 12,
-                          color: Palette.ink2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Palette.lantern,
-                    border: Border.all(color: Palette.seedMid, width: 1.5),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '+${entry.seedsAwarded}',
-                    style: AppText.caveat(
-                      size: 14,
-                      weight: FontWeight.w700,
-                      color: Palette.seedInk,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '"${entry.text}"',
-              style: AppText.nunito(
-                size: 13,
-                weight: FontWeight.w600,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              dayHeader,
+              style: AppText.caveat(
+                size: 22,
+                weight: FontWeight.w700,
                 color: Palette.ink,
-                height: 1.45,
+                height: 1,
               ),
             ),
+          ),
+          for (int i = 0; i < entries.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _SelectedDayCard(
+              entry: entries[i],
+              isPlanted: placedEntryIds.contains(entries[i].id),
+            ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectedDayCard extends StatelessWidget {
+  final Entry entry;
+  final bool isPlanted;
+  const _SelectedDayCard({
+    required this.entry,
+    required this.isPlanted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final timeLabel = DateFormat.jm().format(entry.createdAt.toLocal());
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Palette.paperHi, Palette.paperLo],
+        ),
+        border: Border.all(color: Palette.inkLine, width: 1.5),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          const BoxShadow(color: Palette.inkSoft, offset: Offset(0, 3)),
+          BoxShadow(
+            color: Palette.scrimLight,
+            offset: const Offset(0, 6),
+            blurRadius: 16,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Palette.leafChip, Palette.leafHi],
+                  ),
+                  border: Border.all(color: Palette.moss, width: 1.5),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Center(
+                  child: PlantPreview(
+                    species: speciesById(entry.plantSpeciesId),
+                    fallbackTier: entry.qualityTier,
+                    size: 36,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  timeLabel,
+                  style: AppText.caveat(
+                    size: 20,
+                    weight: FontWeight.w700,
+                    color: Palette.ink,
+                    height: 1,
+                  ),
+                ),
+              ),
+              _SeedGainBadge(amount: entry.seedsAwarded),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '"${entry.text}"',
+            style: AppText.nunito(
+              size: 13,
+              weight: FontWeight.w600,
+              color: Palette.ink,
+              height: 1.45,
+            ),
+          ),
+          if (isPlanted) ...[
+            const SizedBox(height: 10),
+            const Align(
+              alignment: Alignment.bottomRight,
+              child: _PlantedBadge(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SeedGainBadge extends StatelessWidget {
+  final int amount;
+  const _SeedGainBadge({required this.amount});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      '+$amount seeds',
+      style: AppText.patrickHand(
+        size: 12,
+        weight: FontWeight.w700,
+        color: Palette.mossDk,
+      ),
+    );
+  }
+}
+
+class _PlantedBadge extends StatelessWidget {
+  const _PlantedBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: Palette.leafChip,
+        border: Border.all(color: Palette.moss, width: 1),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'planted',
+        style: AppText.patrickHand(
+          size: 11,
+          weight: FontWeight.w700,
+          color: Palette.mossDk,
         ),
       ),
     );
@@ -696,7 +708,7 @@ class _EmptyDayCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'no entry yet',
+                    'no entries yet',
                     style: AppText.patrickHand(
                       size: 12,
                       color: Palette.inkSoft,

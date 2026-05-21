@@ -12,7 +12,6 @@ class ScoreResult {
   final double combined;
   final QualityTier tier;
   final int seedsAwarded;
-  final String plantAssetId;
 
   const ScoreResult({
     required this.charLength,
@@ -22,7 +21,6 @@ class ScoreResult {
     required this.combined,
     required this.tier,
     required this.seedsAwarded,
-    required this.plantAssetId,
   });
 }
 
@@ -47,6 +45,5 @@ ScoreResult scoreEntry(String text, List<String> priorTexts) {
     combined: combined,
     tier: tier,
     seedsAwarded: tierToSeeds(tier, charLen),
-    plantAssetId: tierToPlantAssetId(tier),
   );
 }

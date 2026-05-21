@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../core/inventory_view.dart';
+import '../core/scoring/tier.dart';
+import '../models/entry.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import 'garden_grid.dart';
-import 'plant.dart';
+import 'close_button.dart';
+import 'plant_preview.dart';
+import 'tier_marker.dart';
 
 enum _InventoryTab { plants, decorations }
 
@@ -13,11 +16,18 @@ class InventoryPanel extends StatefulWidget {
   final Set<String> placedEntryIds;
   final VoidCallback onClose;
 
+  /// Long-pressed a plant card with an available unplaced entry — parent
+  /// enters placing mode for [entry] (whose tier is
+  /// [InventoryPlantGroup.tier]). The gesture continues with a drag onto
+  /// the grid; release commits or cancels.
+  final void Function(InventoryPlantGroup group, Entry entry)? onPlantHoldStart;
+
   const InventoryPanel({
     super.key,
     required this.groups,
     required this.placedEntryIds,
     required this.onClose,
+    this.onPlantHoldStart,
   });
 
   @override
@@ -58,7 +68,7 @@ class _InventoryPanelState extends State<InventoryPanel> {
         children: [
           Row(
             children: [
-              Text('My basket',
+              Text('Inventory',
                   style: AppText.caveat(
                     size: 24,
                     weight: FontWeight.w700,
@@ -67,7 +77,7 @@ class _InventoryPanelState extends State<InventoryPanel> {
               const SizedBox(width: 6),
               const Text('🌿', style: TextStyle(fontSize: 16)),
               const Spacer(),
-              _CloseButton(onTap: widget.onClose),
+              CircleCloseButton(onTap: widget.onClose),
             ],
           ),
           const SizedBox(height: 12),
@@ -98,6 +108,7 @@ class _InventoryPanelState extends State<InventoryPanel> {
                     key: const ValueKey('plants'),
                     groups: widget.groups,
                     placedEntryIds: widget.placedEntryIds,
+                    onPlantHoldStart: widget.onPlantHoldStart,
                   )
                 : const _DecorationsBody(key: ValueKey('decorations')),
           ),
@@ -107,47 +118,31 @@ class _InventoryPanelState extends State<InventoryPanel> {
   }
 }
 
-class _CloseButton extends StatelessWidget {
-  final VoidCallback onTap;
-  const _CloseButton({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Palette.paperHi,
-          border: Border.all(color: Palette.inkLine, width: 1.2),
-        ),
-        alignment: Alignment.center,
-        child: const Icon(
-          Icons.close,
-          size: 18,
-          color: Palette.mossDk,
-        ),
-      ),
-    );
-  }
-}
-
-class _PlantsBody extends StatelessWidget {
+class _PlantsBody extends StatefulWidget {
   final List<InventoryPlantGroup> groups;
   final Set<String> placedEntryIds;
+  final void Function(InventoryPlantGroup group, Entry entry)? onPlantHoldStart;
 
   const _PlantsBody({
     super.key,
     required this.groups,
     required this.placedEntryIds,
+    required this.onPlantHoldStart,
   });
 
   @override
+  State<_PlantsBody> createState() => _PlantsBodyState();
+}
+
+class _PlantsBodyState extends State<_PlantsBody> {
+  QualityTier? _tierFilter;
+
+  int _countForTier(QualityTier t) =>
+      widget.groups.where((g) => g.tier == t).length;
+
+  @override
   Widget build(BuildContext context) {
-    if (groups.isEmpty) {
+    if (widget.groups.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 24),
         child: Center(
@@ -158,22 +153,63 @@ class _PlantsBody extends StatelessWidget {
         ),
       );
     }
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 260),
-      child: GridView.builder(
-        shrinkWrap: true,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 0.92,
+
+    final filtered = _tierFilter == null
+        ? widget.groups
+        : widget.groups.where((g) => g.tier == _tierFilter).toList();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (int i = 0; i < QualityTier.values.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              _TierChip(
+                tier: QualityTier.values[i],
+                isSelected: _tierFilter == QualityTier.values[i],
+                count: _countForTier(QualityTier.values[i]),
+                onTap: () => setState(() {
+                  _tierFilter = _tierFilter == QualityTier.values[i]
+                      ? null
+                      : QualityTier.values[i];
+                }),
+              ),
+            ],
+          ],
         ),
-        itemCount: groups.length,
-        itemBuilder: (context, i) => _PlantCard(
-          group: groups[i],
-          placedEntryIds: placedEntryIds,
-        ),
-      ),
+        const SizedBox(height: 10),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: Text(
+                'No ${_tierFilter!.name} plants yet.',
+                style: AppText.patrickHand(size: 14, color: Palette.inkSoft),
+              ),
+            ),
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: GridView.builder(
+              shrinkWrap: true,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 0.92,
+              ),
+              itemCount: filtered.length,
+              itemBuilder: (context, i) => _PlantCard(
+                group: filtered[i],
+                placedEntryIds: widget.placedEntryIds,
+                onPlantHoldStart: widget.onPlantHoldStart,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -189,6 +225,66 @@ class _DecorationsBody extends StatelessWidget {
         child: Text(
           'No decorations yet — visit the shop to buy some.',
           style: AppText.patrickHand(size: 14, color: Palette.inkSoft),
+        ),
+      ),
+    );
+  }
+}
+
+class _TierChip extends StatelessWidget {
+  final QualityTier tier;
+  final bool isSelected;
+  final int count;
+  final VoidCallback onTap;
+
+  const _TierChip({
+    required this.tier,
+    required this.isSelected,
+    required this.count,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final label =
+        '${tier.name[0].toUpperCase()}${tier.name.substring(1)}';
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected ? tierMarkerColor(tier) : Palette.paperLo,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected ? Palette.inkLine : Palette.inkBone,
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: AppText.patrickHand(
+                size: 12,
+                color: Palette.ink,
+                weight: FontWeight.w700,
+              ),
+            ),
+            if (count > 0) ...[
+              const SizedBox(width: 4),
+              Text(
+                '$count',
+                style: AppText.nunito(
+                  size: 10,
+                  color: Palette.ink2,
+                  weight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -265,8 +361,13 @@ class _TabHeader extends StatelessWidget {
 class _PlantCard extends StatelessWidget {
   final InventoryPlantGroup group;
   final Set<String> placedEntryIds;
+  final void Function(InventoryPlantGroup group, Entry entry)? onPlantHoldStart;
 
-  const _PlantCard({required this.group, required this.placedEntryIds});
+  const _PlantCard({
+    required this.group,
+    required this.placedEntryIds,
+    required this.onPlantHoldStart,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -287,7 +388,11 @@ class _PlantCard extends StatelessWidget {
         children: [
           Expanded(
             child: Center(
-              child: Plant(kind: group.kind, size: 64),
+              child: PlantPreview(
+                species: group.species,
+                fallbackTier: group.tier,
+                size: 64,
+              ),
             ),
           ),
           const SizedBox(height: 4),
@@ -326,7 +431,7 @@ class _PlantCard extends StatelessWidget {
         if (group.placedCount > 0)
           Positioned(
             left: 6,
-            bottom: 6,
+            top: 6,
             child: Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -350,15 +455,13 @@ class _PlantCard extends StatelessWidget {
 
     if (allPlaced || next == null) return cardWithBadges;
 
-    final drag = PlantDrag(entryId: next.id, tier: group.tier);
-    return LongPressDraggable<PlantDrag>(
-      data: drag,
-      delay: const Duration(milliseconds: 120),
-      feedback: Material(
-        color: Colors.transparent,
-        child: Plant(kind: group.kind, size: 80),
-      ),
-      childWhenDragging: Opacity(opacity: 0.4, child: cardWithBadges),
+    // Long-press to start the hold-and-drag-to-place gesture. Tap alone
+    // does nothing — release without the press threshold is a noop, which
+    // avoids accidental placements when the user is reorganizing the
+    // panel.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: (_) => onPlantHoldStart?.call(group, next),
       child: cardWithBadges,
     );
   }

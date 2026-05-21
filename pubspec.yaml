@@ -13,6 +13,10 @@ dependencies:
   # Garden scene
   flame: ^1.18.0
 
+  # 3D scene graph on top of Flutter GPU / Impeller (Android + iOS only — no web)
+  flutter_scene: ^0.13.0
+  vector_math: ^2.2.0
+
   # Backend
   supabase_flutter: ^2.5.0
 
@@ -44,8 +48,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # Sprite assets re-enable once MagicaVoxel exports land. UI mockups use CustomPainter for now.
-  # assets:
-  #   - assets/sprites/plants/
-  #   - assets/sprites/decor/
-  #   - assets/sprites/ground/
+  assets:
+    - assets/models/plants/
+    - assets/models/decor/
+    - assets/models/ground/
+    - assets/sprites/plants/
+    - assets/sprites/decor/
+    - assets/sprites/ground/

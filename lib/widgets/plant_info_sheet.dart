@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../core/plants/plant_species.dart';
 import '../core/scoring/tier.dart';
 import '../models/entry.dart';
 import '../models/placement.dart';
 import '../providers/placements_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import 'plant.dart';
+import 'close_button.dart';
+import 'plant_preview.dart';
+
+
 
 class PlantInfoSheet extends StatefulWidget {
   final Placement placement;
@@ -18,11 +22,16 @@ class PlantInfoSheet extends StatefulWidget {
   /// placement; the sheet closes via Navigator.pop.
   final VoidCallback onMove;
 
+  /// Called when the user taps "Tend". Parent opens the journal entry
+  /// composer; the sheet closes via Navigator.pop.
+  final VoidCallback onTend;
+
   const PlantInfoSheet({
     super.key,
     required this.placement,
     required this.entry,
     required this.onMove,
+    required this.onTend,
   });
 
   @override
@@ -63,11 +72,9 @@ class _PlantInfoSheetState extends State<PlantInfoSheet> {
   Widget build(BuildContext context) {
     final placement = widget.placement;
     final entry = widget.entry;
-    final tier = entry?.qualityTier ?? QualityTier.sprout;
-    final kind = tierToPlantKind(tier);
+    final tier = entry?.qualityTier ?? QualityTier.common;
     final now = DateTime.now();
     final stage = placement.stageAt(now);
-    final canTend = placement.canExpressGratitude(now);
 
     return SafeArea(
       top: false,
@@ -90,7 +97,8 @@ class _PlantInfoSheetState extends State<PlantInfoSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _Header(
-              kind: kind,
+              tier: tier,
+              species: speciesById(widget.entry?.plantSpeciesId),
               title: _titleFor(tier),
               subtitle:
                   'planted ${DateFormat('EEE').format(placement.placedAt)} · ${_ago(now, placement.placedAt)}',
@@ -112,20 +120,9 @@ class _PlantInfoSheetState extends State<PlantInfoSheet> {
             ),
             const SizedBox(height: 14),
             _TendRow(
-              canTend: canTend,
-              onTend: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                await context
-                    .read<PlacementsProvider>()
-                    .expressGratitude(placement.id);
-                if (!mounted) return;
-                setState(() {});
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Gratitude expressed · +12h growth'),
-                    duration: Duration(seconds: 2),
-                  ),
-                );
+              onTend: () {
+                Navigator.of(context).pop();
+                widget.onTend();
               },
             ),
             const SizedBox(height: 14),
@@ -144,7 +141,7 @@ class _PlantInfoSheetState extends State<PlantInfoSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _ActionButton(
-                    label: 'Remove',
+                    label: 'Unearth',
                     icon: Icons.delete_outline,
                     danger: true,
                     onTap: () async {
@@ -164,21 +161,27 @@ class _PlantInfoSheetState extends State<PlantInfoSheet> {
     );
   }
 
-  String _titleFor(QualityTier tier) => switch (tier) {
-        QualityTier.sprout => 'Sprout',
-        QualityTier.common => 'Bush',
-        QualityTier.notable => 'Flower',
-        QualityTier.rare => 'Tree',
-      };
+  // Title pulls from the assigned species when available, falling back to
+  // the rarity word. Once Phase 2 ships real species names (e.g. "Rose"),
+  // every entry will use the species path; the tier fallback only triggers
+  // for the synthetic entryless preview at the top of this widget.
+  String _titleFor(QualityTier tier) {
+    final species = speciesById(widget.entry?.plantSpeciesId);
+    if (species != null) return species.displayName;
+    final word = tierDisplayName(tier);
+    return '${word[0].toUpperCase()}${word.substring(1)}';
+  }
 }
 
 class _Header extends StatelessWidget {
-  final PlantKind kind;
+  final QualityTier tier;
+  final PlantSpecies? species;
   final String title;
   final String subtitle;
 
   const _Header({
-    required this.kind,
+    required this.tier,
+    required this.species,
     required this.title,
     required this.subtitle,
   });
@@ -198,7 +201,13 @@ class _Header extends StatelessWidget {
               width: 1,
             ),
           ),
-          child: Center(child: Plant(kind: kind, size: 48)),
+          child: Center(
+            child: PlantPreview(
+              species: species,
+              fallbackTier: tier,
+              size: 40,
+            ),
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -212,20 +221,7 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        GestureDetector(
-          onTap: () => Navigator.of(context).pop(),
-          child: Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Palette.inkLine, width: 1),
-            ),
-            alignment: Alignment.center,
-            child: Text('×',
-                style: AppText.caveat(size: 20, color: Palette.mossDk)),
-          ),
-        ),
+        CircleCloseButton(onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
@@ -374,10 +370,9 @@ class _StageLabel extends StatelessWidget {
 }
 
 class _TendRow extends StatelessWidget {
-  final bool canTend;
   final VoidCallback onTend;
 
-  const _TendRow({required this.canTend, required this.onTend});
+  const _TendRow({required this.onTend});
 
   @override
   Widget build(BuildContext context) {
@@ -398,14 +393,14 @@ class _TendRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Express gratitude  →  +12h growth',
+                  'Write an entry  →  grow your garden',
                   style: AppText.patrickHand(
                       size: 13,
                       color: Palette.ink,
                       weight: FontWeight.w700),
                 ),
                 Text(
-                  canTend ? 'Once per day' : 'already today',
+                  'new entries nudge growth',
                   style: AppText.patrickHand(
                       size: 11, color: Palette.inkSoft),
                 ),
@@ -413,28 +408,23 @@ class _TendRow extends StatelessWidget {
             ),
           ),
           GestureDetector(
-            onTap: canTend ? onTend : null,
+            onTap: onTend,
             child: Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: canTend ? Palette.moss : Palette.paperLo,
+                color: Palette.moss,
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: canTend ? Palette.mossDk : Palette.inkLine,
-                  width: 1.5,
-                ),
-                boxShadow: canTend
-                    ? const [
-                        BoxShadow(color: Palette.mossDk, offset: Offset(0, 2)),
-                      ]
-                    : null,
+                border: Border.all(color: Palette.mossDk, width: 1.5),
+                boxShadow: const [
+                  BoxShadow(color: Palette.mossDk, offset: Offset(0, 2)),
+                ],
               ),
               child: Text(
                 'Tend',
                 style: AppText.patrickHand(
                   size: 14,
-                  color: canTend ? Palette.paperHi : Palette.inkSoft,
+                  color: Palette.paperHi,
                   weight: FontWeight.w800,
                 ),
               ),

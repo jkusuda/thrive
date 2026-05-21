@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/entries_provider.dart';
+import '../providers/profile_provider.dart';
 import '../theme/palette.dart';
 
 /// Pill chip showing the user's current seed balance.
-/// Reads the total from [EntriesProvider]; pass [amount] to override
+/// Reads the total from [ProfileProvider]; pass [amount] to override
 /// (e.g. on signed-out screens).
 class SeedPill extends StatelessWidget {
   final int? amount;
@@ -19,7 +19,7 @@ class SeedPill extends StatelessWidget {
     final h = small ? 30.0 : 36.0;
     final fs = small ? 13.0 : 15.0;
     final glyph = small ? 20.0 : 24.0;
-    final value = amount ?? context.watch<EntriesProvider>().totalSeeds;
+    final value = amount ?? context.watch<ProfileProvider>().seedBalance;
 
     return Container(
       height: h,

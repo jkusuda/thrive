@@ -5,72 +5,122 @@ import 'package:flutter/material.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
 import '../widgets/chunky_button.dart';
-import '../widgets/home_indicator.dart';
-import '../widgets/plant.dart';
 import '../widgets/seed_pill.dart';
 import '../widgets/tab_bar.dart';
+import '../widgets/tier_marker.dart';
 
 enum _ShopSection { decorations, bundles }
 
 class _Cosmetic {
   final String name;
+  final String tagline;
   final int price;
-  final PlantKind glyph;
   final bool owned;
 
   const _Cosmetic({
     required this.name,
+    required this.tagline,
     required this.price,
-    required this.glyph,
     this.owned = false,
   });
 }
 
-const _shelfA = <_Cosmetic>[
-  _Cosmetic(name: 'Pebble path', price: 30, glyph: PlantKind.pebble),
-  _Cosmetic(name: 'Wooden lantern', price: 60, glyph: PlantKind.lantern),
-  _Cosmetic(name: 'Stone bench', price: 45, glyph: PlantKind.pebble, owned: true),
-];
-
-const _shelfB = <_Cosmetic>[
-  _Cosmetic(name: 'Mushroom patch', price: 50, glyph: PlantKind.mushroom),
-  _Cosmetic(name: 'Flower bed', price: 80, glyph: PlantKind.flower),
-  _Cosmetic(name: 'Tiny sprout', price: 20, glyph: PlantKind.sprout, owned: true),
+/// Single source of truth for shop decorations. Add new items here to make
+/// them appear on the shelves and in the rotating "Today's pick" carousel.
+const _decorations = <_Cosmetic>[
+  _Cosmetic(
+    name: 'Pebble path',
+    tagline: 'A gentle trail through\nyour garden',
+    price: 30,
+  ),
+  _Cosmetic(
+    name: 'Wooden lantern',
+    tagline: 'A warm glow for your\nevening reflections',
+    price: 60,
+  ),
+  _Cosmetic(
+    name: 'Stone bench',
+    tagline: 'A quiet spot to rest\nand reflect',
+    price: 45,
+    owned: true,
+  ),
+  _Cosmetic(
+    name: 'Mushroom patch',
+    tagline: 'A little cluster of\nforest charm',
+    price: 50,
+  ),
+  _Cosmetic(
+    name: 'Flower bed',
+    tagline: 'Bright blooms for\nbusy days',
+    price: 80,
+  ),
+  _Cosmetic(
+    name: 'Tiny sprout',
+    tagline: 'A first green push\nof spring',
+    price: 20,
+    owned: true,
+  ),
+  _Cosmetic(
+    name: 'Sakura tree',
+    tagline: 'Soft pink blooms for\nspring entries',
+    price: 120,
+  ),
+  _Cosmetic(
+    name: 'Pink bloom',
+    tagline: 'A single petal to mark\nthe little things',
+    price: 40,
+  ),
+  _Cosmetic(
+    name: 'Quiet bush',
+    tagline: 'Round and reliable\ngreenery',
+    price: 35,
+  ),
+  _Cosmetic(
+    name: 'Old oak',
+    tagline: 'Sturdy roots for\nlong reflection',
+    price: 150,
+  ),
+  _Cosmetic(
+    name: 'Garden stones',
+    tagline: 'Tidy edging for\nany corner',
+    price: 25,
+  ),
+  _Cosmetic(
+    name: 'Paper lantern',
+    tagline: 'A softer light for\nlate nights',
+    price: 70,
+  ),
 ];
 
 class _FeaturedItem {
   final String name;
   final String tagline;
+  final int originalPrice;
   final int price;
-  final PlantKind glyph;
   const _FeaturedItem({
     required this.name,
     required this.tagline,
+    required this.originalPrice,
     required this.price,
-    required this.glyph,
   });
 }
 
-const _featured = <_FeaturedItem>[
-  _FeaturedItem(
-    name: 'Sakura tree',
-    tagline: 'Soft pink blooms for\nspring entries',
-    price: 120,
-    glyph: PlantKind.sakura,
-  ),
-  _FeaturedItem(
-    name: 'Wooden lantern',
-    tagline: 'A warm glow for your\nevening reflections',
-    price: 80,
-    glyph: PlantKind.lantern,
-  ),
-  _FeaturedItem(
-    name: 'Pink bloom',
-    tagline: 'A single petal to mark\nthe little things',
-    price: 40,
-    glyph: PlantKind.flower,
-  ),
-];
+/// Today's pick: a daily-seeded random selection of decorations, discounted
+/// 30%. Same picks for everyone on the same calendar day; refreshes daily.
+List<_FeaturedItem> _todaysPicks(DateTime now) {
+  final seed = now.year * 10000 + now.month * 100 + now.day;
+  final rng = math.Random(seed);
+  final pool = [..._decorations]..shuffle(rng);
+  return pool.take(3).map((c) {
+    final discounted = (c.price * 0.7).round();
+    return _FeaturedItem(
+      name: c.name,
+      tagline: c.tagline,
+      originalPrice: c.price,
+      price: discounted,
+    );
+  }).toList();
+}
 
 class _Bundle {
   final String name;
@@ -96,6 +146,7 @@ class ShopScreen extends StatefulWidget {
 class _ShopScreenState extends State<ShopScreen> {
   _ShopSection _section = _ShopSection.decorations;
   int _carousel = 0;
+  late final List<_FeaturedItem> _featured = _todaysPicks(DateTime.now());
 
   void _setSection(_ShopSection s) {
     if (s == _section) return;
@@ -124,19 +175,11 @@ class _ShopScreenState extends State<ShopScreen> {
           ),
         ),
 
-        const Positioned(top: 62, left: 0, right: 0, child: _Awning()),
-
-        const Positioned(
-          top: 92,
-          left: 0,
-          right: 0,
-          child: Center(child: SeedPill(amount: 248)),
-        ),
-
-        // Content scrolls under the fixed tab bar at the bottom.
+        // Content scrolls under the pinned banner + coin pill above and the
+        // fixed tab bar below.
         Positioned.fill(
-          top: 142,
-          bottom: 108,
+          top: MediaQuery.paddingOf(context).top + 80,
+          bottom: 62,
           child: SingleChildScrollView(
             clipBehavior: Clip.none,
             padding: const EdgeInsets.only(top: 14, bottom: 24),
@@ -167,15 +210,24 @@ class _ShopScreenState extends State<ShopScreen> {
         ),
 
         Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: _Awning(extraTop: MediaQuery.paddingOf(context).top),
+        ),
+
+        Positioned(
+          top: MediaQuery.paddingOf(context).top + 30,
+          left: 0,
+          right: 0,
+          child: const Center(child: SeedPill(amount: 248)),
+        ),
+
+        Positioned(
           left: 0,
           right: 0,
           bottom: 0,
-          child: Column(
-            children: [
-              BottomTabBar(active: AppTab.shop, onTap: widget.onTabChange),
-              const HomeIndicator(),
-            ],
-          ),
+          child: BottomTabBar(active: AppTab.shop, onTap: widget.onTabChange),
         ),
       ],
     );
@@ -183,28 +235,29 @@ class _ShopScreenState extends State<ShopScreen> {
 }
 
 class _Awning extends StatelessWidget {
-  const _Awning();
+  final double extraTop;
+  const _Awning({this.extraTop = 0});
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 48,
-      child: CustomPaint(painter: _AwningPainter()),
+      height: extraTop + 48,
+      child: CustomPaint(painter: _AwningPainter(topOffset: extraTop)),
     );
   }
 }
 
 class _AwningPainter extends CustomPainter {
+  final double topOffset;
+  const _AwningPainter({this.topOffset = 0});
+
   @override
   void paint(Canvas canvas, Size size) {
     const stripeWidth = 18.0;
     const bandHeight = 38.0;
+    final t = topOffset; // convenience alias
 
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, 2),
-      Paint()..color = Palette.inkLine,
-    );
-
+    // Fill stripes from y=0 all the way through the safe-area extension.
     final orange = Paint()..color = Palette.claySoft;
     final cream = Paint()..color = Palette.paperHi;
     var x = 0.0;
@@ -212,7 +265,7 @@ class _AwningPainter extends CustomPainter {
     while (x < size.width) {
       final w = math.min(stripeWidth, size.width - x);
       canvas.drawRect(
-        Rect.fromLTWH(x, 2, w, bandHeight - 4),
+        Rect.fromLTWH(x, 0, w, t + bandHeight - 4),
         i.isEven ? orange : cream,
       );
       x += stripeWidth;
@@ -220,21 +273,21 @@ class _AwningPainter extends CustomPainter {
     }
 
     canvas.drawRect(
-      Rect.fromLTWH(0, bandHeight - 2, size.width, 2),
+      Rect.fromLTWH(0, t + bandHeight - 2, size.width, 2),
       Paint()..color = Palette.inkLine,
     );
 
-    final scallop = Path()..moveTo(0, bandHeight);
+    final scallop = Path()..moveTo(0, t + bandHeight);
     const curveW = 12.0;
     var sx = 0.0;
     while (sx < size.width) {
       scallop.quadraticBezierTo(
-        sx + curveW / 2, bandHeight + 12,
-        sx + curveW, bandHeight,
+        sx + curveW / 2, t + bandHeight + 12,
+        sx + curveW, t + bandHeight,
       );
       sx += curveW;
     }
-    scallop.lineTo(size.width, bandHeight);
+    scallop.lineTo(size.width, t + bandHeight);
     scallop.close();
     canvas.drawPath(scallop, Paint()..color = Palette.claySoft);
     canvas.drawPath(
@@ -246,7 +299,7 @@ class _AwningPainter extends CustomPainter {
     );
 
     canvas.drawRect(
-      Rect.fromLTWH(0, bandHeight, size.width, 4),
+      Rect.fromLTWH(0, t + bandHeight, size.width, 4),
       Paint()
         ..color = const Color(0xFF2E2A20).withValues(alpha: 0.08)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
@@ -254,7 +307,8 @@ class _AwningPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _AwningPainter old) => false;
+  bool shouldRepaint(covariant _AwningPainter old) =>
+      old.topOffset != topOffset;
 }
 
 class _Spotlight extends StatelessWidget {
@@ -405,7 +459,7 @@ class _SpotlightContent extends StatelessWidget {
               BoxShadow(color: Palette.inkSoft, offset: Offset(0, 2)),
             ],
           ),
-          child: Plant(kind: item.glyph, size: 64, scale: 1.0),
+          child: const TierMarker.decoration(size: 56),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -438,6 +492,14 @@ class _SpotlightContent extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const SeedGlyph(size: 14),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${item.originalPrice}',
+                      style: const TextStyle(
+                        decoration: TextDecoration.lineThrough,
+                        decorationThickness: 2,
+                      ),
+                    ),
                     const SizedBox(width: 6),
                     Text('${item.price} · Buy'),
                   ],
@@ -608,22 +670,20 @@ class _DecorationsBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const perRow = 3;
+    final rows = <List<_Cosmetic>>[
+      for (var i = 0; i < _decorations.length; i += perRow)
+        _decorations.sublist(i, math.min(i + perRow, _decorations.length)),
+    ];
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         children: [
-          _Shelf(items: _shelfA),
-          const SizedBox(height: 18),
-          _Shelf(items: _shelfB),
-          const SizedBox(height: 18),
-          Text(
-            'See all 24 items →',
-            style: AppText.patrickHand(
-              size: 14,
-              weight: FontWeight.w700,
-              color: Palette.mossDk,
-            ),
-          ),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 18),
+            _Shelf(items: rows[i]),
+          ],
         ],
       ),
     );
@@ -631,6 +691,8 @@ class _DecorationsBody extends StatelessWidget {
 }
 
 class _Shelf extends StatelessWidget {
+  static const _slots = 3;
+
   final List<_Cosmetic> items;
   const _Shelf({required this.items});
 
@@ -640,9 +702,13 @@ class _Shelf extends StatelessWidget {
       children: [
         Row(
           children: [
-            for (var i = 0; i < items.length; i++) ...[
+            for (var i = 0; i < _slots; i++) ...[
               if (i > 0) const SizedBox(width: 10),
-              Expanded(child: _CosmeticTile(item: items[i])),
+              Expanded(
+                child: i < items.length
+                    ? _CosmeticTile(item: items[i])
+                    : const SizedBox.shrink(),
+              ),
             ],
           ],
         ),
@@ -711,8 +777,8 @@ class _CosmeticTile extends StatelessWidget {
                     border: Border.all(color: Palette.inkSoft, width: 1.5),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Center(
-                    child: Plant(kind: item.glyph, size: 56, scale: 1.2),
+                  child: const Center(
+                    child: TierMarker.decoration(size: 50),
                   ),
                 ),
               ),

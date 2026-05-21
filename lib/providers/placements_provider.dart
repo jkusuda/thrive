@@ -2,8 +2,61 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/auth_provider.dart';
+import '../core/plants/plant_species.dart';
 import '../models/placement.dart';
 import '../services/placements_service.dart';
+
+/// Resolves a placement's render species. The catalog lookup needs the
+/// placement's entry, so this is supplied by callers (which have access to
+/// `EntriesProvider`) rather than wired as state on the provider. Returns
+/// null for placements whose entry hasn't been hydrated yet or whose entry
+/// references an unknown species — the footprint check then treats that
+/// placement as a single anchor cell (defensive default).
+typedef SpeciesResolver = PlantSpecies? Function(Placement placement);
+
+/// True when every cell in the candidate footprint (`anchorX`, `anchorY`,
+/// [species]) is free of any existing placement's footprint in [placements],
+/// **excluding** a placement with id [ignoreId] (so a move-to-itself
+/// doesn't false-positive on overlap). Top-level so it's testable without
+/// constructing a full `PlacementsProvider`.
+bool footprintIsFree(
+  int anchorX,
+  int anchorY,
+  PlantSpecies species,
+  Iterable<Placement> placements,
+  SpeciesResolver speciesOf, {
+  String? ignoreId,
+}) {
+  final candidate = cellsCovered(anchorX, anchorY, species).toSet();
+  for (final p in placements) {
+    if (p.id == ignoreId) continue;
+    final s = speciesOf(p);
+    final w = s?.cellWidth ?? 1;
+    final d = s?.cellDepth ?? 1;
+    for (int dx = 0; dx < w; dx++) {
+      for (int dy = 0; dy < d; dy++) {
+        if (candidate.contains((gx: p.gridX + dx, gy: p.gridY + dy))) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+/// True when the candidate footprint fits within a [rows] × [cols] grid.
+bool footprintIsInBounds(
+  int anchorX,
+  int anchorY,
+  PlantSpecies species, {
+  required int rows,
+  required int cols,
+}) {
+  if (anchorX < 0 || anchorY < 0) return false;
+  if (anchorX + species.cellWidth > cols) return false;
+  if (anchorY + species.cellDepth > rows) return false;
+  return true;
+}
 
 class PlacementsProvider extends ChangeNotifier {
   PlacementsProvider(this._auth) {
@@ -24,23 +77,59 @@ class PlacementsProvider extends ChangeNotifier {
   Set<String> get placedEntryIds =>
       {for (final p in _all) p.sourceEntryId};
 
-  Placement? placementForCell(int x, int y) {
+  /// Returns the placement whose footprint covers cell (`x`, `y`), or null.
+  /// If [speciesOf] returns null for a placement, that placement is treated
+  /// as a 1×1 anchor (safe default while entries hydrate).
+  Placement? placementForCell(int x, int y, SpeciesResolver speciesOf) {
     for (final p in _all) {
-      if (p.gridX == x && p.gridY == y) return p;
+      final s = speciesOf(p);
+      final w = s?.cellWidth ?? 1;
+      final d = s?.cellDepth ?? 1;
+      if (x >= p.gridX && x < p.gridX + w &&
+          y >= p.gridY && y < p.gridY + d) {
+        return p;
+      }
     }
     return null;
   }
 
-  bool isCellOccupied(int x, int y) => placementForCell(x, y) != null;
+  bool isCellOccupied(int x, int y, SpeciesResolver speciesOf) =>
+      placementForCell(x, y, speciesOf) != null;
+
+  /// Instance-method wrapper around [footprintIsFree] reading the current
+  /// placement list. Kept so call sites read naturally
+  /// (`placements.isFootprintFree(...)`) without threading `_all` around.
+  bool isFootprintFree(
+    int anchorX,
+    int anchorY,
+    PlantSpecies species,
+    SpeciesResolver speciesOf, {
+    String? ignoreId,
+  }) =>
+      footprintIsFree(anchorX, anchorY, species, _all, speciesOf,
+          ignoreId: ignoreId);
+
+  /// Instance-method wrapper around [footprintIsInBounds].
+  bool isFootprintInBounds(
+    int anchorX,
+    int anchorY,
+    PlantSpecies species, {
+    required int rows,
+    required int cols,
+  }) =>
+      footprintIsInBounds(anchorX, anchorY, species,
+          rows: rows, cols: cols);
 
   Future<void> place({
     required String entryId,
     required int gridX,
     required int gridY,
+    required PlantSpecies species,
+    required SpeciesResolver speciesOf,
   }) async {
     final userId = _auth.user?.id;
     if (userId == null) return;
-    if (isCellOccupied(gridX, gridY)) return;
+    if (!isFootprintFree(gridX, gridY, species, speciesOf)) return;
     if (placedEntryIds.contains(entryId)) return;
     try {
       final placement = await _service.insert(
@@ -62,8 +151,12 @@ class PlacementsProvider extends ChangeNotifier {
     required String id,
     required int gridX,
     required int gridY,
+    required PlantSpecies species,
+    required SpeciesResolver speciesOf,
   }) async {
-    if (isCellOccupied(gridX, gridY)) return;
+    if (!isFootprintFree(gridX, gridY, species, speciesOf, ignoreId: id)) {
+      return;
+    }
     final index = _all.indexWhere((p) => p.id == id);
     if (index == -1) return;
     final previous = _all[index];

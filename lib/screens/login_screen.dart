@@ -10,15 +10,14 @@ import '../widgets/apple_sign_in_button.dart';
 import '../widgets/seed_pill.dart';
 import '../widgets/google_sign_in_button.dart';
 import '../widgets/iso_chunk.dart';
-import '../widgets/plant.dart';
 import '../widgets/seed_accent.dart';
 
 const _kLoginPlants = <PlacedPlant>[
-  PlacedPlant(i: 1, j: 1, kind: PlantKind.tree),
-  PlacedPlant(i: 2, j: 3, kind: PlantKind.flower, tone: Palette.clayBlush),
-  PlacedPlant(i: 3, j: 0, kind: PlantKind.bush),
-  PlacedPlant(i: 0, j: 2, kind: PlantKind.sprout),
-  PlacedPlant(i: 3, j: 3, kind: PlantKind.flower, tone: Palette.petalYellow),
+  PlacedPlant(i: 1, j: 1, color: Palette.petalYellow),
+  PlacedPlant(i: 2, j: 3, color: Palette.petalPink),
+  PlacedPlant(i: 3, j: 0, color: Palette.mossMid),
+  PlacedPlant(i: 0, j: 2, color: Palette.leafLt),
+  PlacedPlant(i: 3, j: 3, color: Palette.petalPink),
 ];
 
 /// "Wake up your garden" — returning-user login screen shown when the user had

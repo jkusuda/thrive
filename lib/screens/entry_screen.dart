@@ -10,7 +10,6 @@ import '../theme/text_styles.dart';
 import '../widgets/chunky_button.dart';
 import '../widgets/iso_chunk.dart';
 import '../widgets/leaf_accent.dart';
-import '../widgets/plant.dart';
 import '../widgets/seed_accent.dart';
 import '../widgets/sky_scene.dart';
 
@@ -37,13 +36,9 @@ class EntryScreen extends StatelessWidget {
                         width: 380,
                         height: 340,
                         plants: [
-                          PlacedPlant(i: 1, j: 1, kind: PlantKind.tree),
-                          PlacedPlant(
-                              i: 2,
-                              j: 3,
-                              kind: PlantKind.flower,
-                              tone: Palette.petalBlush),
-                          PlacedPlant(i: 3, j: 0, kind: PlantKind.bush),
+                          PlacedPlant(i: 1, j: 1, color: Palette.petalYellow),
+                          PlacedPlant(i: 2, j: 3, color: Palette.petalPink),
+                          PlacedPlant(i: 3, j: 0, color: Palette.mossMid),
                         ],
                       ),
                     ),

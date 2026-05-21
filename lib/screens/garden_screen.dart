@@ -1,25 +1,28 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/inventory_view.dart';
+import '../core/plants/plant_species.dart';
 import '../models/entry.dart';
 import '../models/placement.dart';
 import '../providers/entries_provider.dart';
+import '../providers/lighting_provider.dart';
 import '../providers/placements_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
+import '../core/scoring/tier.dart';
+import '../widgets/debug/time_of_day_controls.dart';
 import '../widgets/dialogue_bubble.dart';
-import '../widgets/garden_grid.dart';
 import '../widgets/gear_pill.dart';
-import '../widgets/home_indicator.dart';
 import '../widgets/inventory_fab.dart';
 import '../widgets/inventory_panel.dart';
-import '../widgets/plant.dart';
 import '../widgets/plant_info_sheet.dart';
 import '../widgets/seed_pill.dart';
 import '../widgets/sky_scene.dart';
 import '../widgets/tab_bar.dart';
+import '../widgets/voxel_grid.dart';
 import 'entry_screen.dart';
 import 'seeds_screen.dart';
 import 'settings_screen.dart';
@@ -32,9 +35,42 @@ class GardenScreen extends StatefulWidget {
   State<GardenScreen> createState() => _GardenScreenState();
 }
 
+/// Active "place this plant" gesture, set when the user taps a card in the
+/// inventory panel. Held by [_GardenScreenState] until the user commits the
+/// placement, cancels, or releases off-grid.
+class _PlacingPlant {
+  final String entryId;
+  final QualityTier tier;
+  final String? speciesId;
+  const _PlacingPlant({
+    required this.entryId,
+    required this.tier,
+    required this.speciesId,
+  });
+}
+
+// Garden grid dimensions. Must match the `rows`/`cols` defaults passed to
+// `VoxelGrid` below — they're hardcoded here so the placing-mode anchor
+// clamp can run without reaching into the controller.
+const int _kGridRows = 6;
+const int _kGridCols = 6;
+
 class _GardenScreenState extends State<GardenScreen> {
   bool _inventoryOpen = false;
   String? _movePendingPlacementId;
+  final VoxelGridController _voxelCtrl = VoxelGridController();
+
+  // Hold-and-drag placing state. `_hoverCell` is the cell under the
+  // finger right now (drives the in-grid ghost + tile highlights).
+  _PlacingPlant? _placingPlant;
+  GridCell? _hoverCell;
+  final GlobalKey _voxelKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _voxelCtrl.dispose();
+    super.dispose();
+  }
 
   void _openSettings() {
     showModalBottomSheet<void>(
@@ -69,25 +105,149 @@ class _GardenScreenState extends State<GardenScreen> {
     );
   }
 
-  Future<void> _handleDrop(PlantDrag drag, int x, int y) async {
-    final placements = context.read<PlacementsProvider>();
-    if (drag.existingPlacementId != null) {
-      await placements.move(
-        id: drag.existingPlacementId!,
-        gridX: x,
-        gridY: y,
-      );
-    } else {
-      await placements.place(entryId: drag.entryId, gridX: x, gridY: y);
-    }
-  }
-
   Future<void> _handleEmptyTap(int x, int y) async {
     final pending = _movePendingPlacementId;
     if (pending == null) return;
     final placements = context.read<PlacementsProvider>();
+    final placement =
+        placements.placements.firstWhere((p) => p.id == pending);
+    final entriesById = _entriesByIdSnapshot();
+    final species = _resolvePlacementSpecies(placement, entriesById);
+    if (species == null) return;
+    final speciesOf = _speciesResolver(entriesById);
+    if (!placements.isFootprintInBounds(
+      x,
+      y,
+      species,
+      rows: _kGridRows,
+      cols: _kGridCols,
+    )) {
+      return;
+    }
     setState(() => _movePendingPlacementId = null);
-    await placements.move(id: pending, gridX: x, gridY: y);
+    await placements.move(
+      id: pending,
+      gridX: x,
+      gridY: y,
+      species: species,
+      speciesOf: speciesOf,
+    );
+  }
+
+  Map<String, Entry> _entriesByIdSnapshot() {
+    final entries = context.read<EntriesProvider>().entries;
+    return {for (final e in entries) e.id: e};
+  }
+
+  PlantSpecies? _resolvePlacementSpecies(
+    Placement p,
+    Map<String, Entry> entriesById,
+  ) =>
+      speciesById(entriesById[p.sourceEntryId]?.plantSpeciesId);
+
+  SpeciesResolver _speciesResolver(Map<String, Entry> entriesById) =>
+      (p) => _resolvePlacementSpecies(p, entriesById);
+
+  void _enterPlacingMode(
+    QualityTier tier,
+    String entryId, {
+    String? speciesId,
+  }) {
+    setState(() {
+      _placingPlant = _PlacingPlant(
+        entryId: entryId,
+        tier: tier,
+        speciesId: speciesId,
+      );
+      _inventoryOpen = false;
+      _hoverCell = null;
+      // Cancel any in-flight move so the two modes don't fight.
+      _movePendingPlacementId = null;
+    });
+  }
+
+  Future<void> _commitPlacement(_PlacingPlant placing, GridCell hover) async {
+    final entriesById = _entriesByIdSnapshot();
+    final species = speciesById(placing.speciesId) ??
+        speciesById(entriesById[placing.entryId]?.plantSpeciesId);
+    setState(() {
+      _placingPlant = null;
+      _hoverCell = null;
+    });
+    if (species == null) return;
+    // The user's finger is on `hover`; treat that as the footprint center
+    // and derive the min-corner anchor. Clamp so the footprint stays on
+    // the 6×6 grid (the ghost preview already enforced this clamp, so the
+    // commit lands where the user saw the outline).
+    final placements = context.read<PlacementsProvider>();
+    int anchorX = hover.gx - (species.cellWidth - 1) ~/ 2;
+    int anchorY = hover.gy - (species.cellDepth - 1) ~/ 2;
+    anchorX = anchorX.clamp(0, _kGridCols - species.cellWidth);
+    anchorY = anchorY.clamp(0, _kGridRows - species.cellDepth);
+    final speciesOf = _speciesResolver(entriesById);
+    if (!placements.isFootprintInBounds(
+      anchorX,
+      anchorY,
+      species,
+      rows: _kGridRows,
+      cols: _kGridCols,
+    )) {
+      return;
+    }
+    if (!placements.isFootprintFree(anchorX, anchorY, species, speciesOf)) {
+      return;
+    }
+    await placements.place(
+      entryId: placing.entryId,
+      gridX: anchorX,
+      gridY: anchorY,
+      species: species,
+      speciesOf: speciesOf,
+    );
+  }
+
+  /// Convert a global (screen-space) pointer position to a grid cell using
+  /// the VoxelGrid's RenderBox. Returns null if the picker isn't ready or
+  /// the position is outside the grid widget's bounds.
+  GridCell? _pickFromGlobal(Offset global) {
+    final box = _voxelKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return null;
+    final local = box.globalToLocal(global);
+    if (local.dx < 0 ||
+        local.dy < 0 ||
+        local.dx >= box.size.width ||
+        local.dy >= box.size.height) {
+      return null;
+    }
+    return _voxelCtrl.pickCell(local, box.size);
+  }
+
+  void _onPlacingPointerMove(PointerMoveEvent e) {
+    if (_placingPlant == null) return;
+    setState(() {
+      _hoverCell = _pickFromGlobal(e.position);
+    });
+  }
+
+  void _onPlacingPointerUp(PointerUpEvent e) {
+    final placing = _placingPlant;
+    if (placing == null) return;
+    final cell = _pickFromGlobal(e.position) ?? _hoverCell;
+    if (cell != null) {
+      _commitPlacement(placing, cell);
+    } else {
+      setState(() {
+        _placingPlant = null;
+        _hoverCell = null;
+      });
+    }
+  }
+
+  void _onPlacingPointerCancel(PointerCancelEvent e) {
+    setState(() {
+      _placingPlant = null;
+      _hoverCell = null;
+    });
   }
 
   void _openPlantInfo(Placement placement, Map<String, Entry> entriesById) {
@@ -102,6 +262,7 @@ class _GardenScreenState extends State<GardenScreen> {
         placement: placement,
         entry: entry,
         onMove: () => setState(() => _movePendingPlacementId = placement.id),
+        onTend: _openEntryModal,
       ),
     );
   }
@@ -111,12 +272,25 @@ class _GardenScreenState extends State<GardenScreen> {
     final entries = context.watch<EntriesProvider>().entries;
     final placements = context.watch<PlacementsProvider>().placements;
     final placedEntryIds = {for (final p in placements) p.sourceEntryId};
-    final entriesById = {for (final e in entries) e.id: e};
     final groups = groupPlantsForInventory(entries, placedEntryIds);
+    final entriesById = {for (final e in entries) e.id: e};
+    final lightTint = context.watch<LightingProvider>().state.lightTint;
 
-    return Stack(
-      children: [
-        const SkyScene(),
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      // Screen-level pointer capture is only active during the
+      // hold-and-drag-to-place gesture. Outside placing mode it's a no-op
+      // and child gesture detectors (tabs, modals, taps on the grid) own
+      // their own input. The Listener never participates in the gesture
+      // arena, so it doesn't fight the inventory card's LongPressStart
+      // recognizer that *enters* placing mode.
+      onPointerMove: _placingPlant != null ? _onPlacingPointerMove : null,
+      onPointerUp: _placingPlant != null ? _onPlacingPointerUp : null,
+      onPointerCancel:
+          _placingPlant != null ? _onPlacingPointerCancel : null,
+      child: Stack(
+        children: [
+          const SkyScene(),
 
         // Top-left: seeds counter (swapped from top-right)
         Positioned(
@@ -138,46 +312,87 @@ class _GardenScreenState extends State<GardenScreen> {
           ),
         ),
 
-        // Day caption
+        // Caption pill — slim dialogue-bubble styling (paperHi + inkLine
+        // border, like the speech bubble but without the tail and with
+        // half the vertical padding).
+        //   placing → "Drop on a cell to plant"
+        //   moving  → "Tap a cell to move"
+        //   idle    → today's day of week
         Positioned(
           top: 120,
           left: 0,
           right: 0,
           child: Center(
-            child: Text(
-              _movePendingPlacementId == null
-                  ? DateFormat('EEEE').format(DateTime.now())
-                  : 'Tap a cell to move',
-              style: AppText.caveat(
-                size: 22,
-                weight: FontWeight.w700,
-                color: Palette.mossDk,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Palette.paperHi,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Palette.inkLine, width: 1.5),
+                  ),
+                  child: Text(
+                    _placingPlant != null
+                        ? 'Drop on a cell to plant'
+                        : _movePendingPlacementId != null
+                            ? 'Tap a cell to move'
+                            : DateFormat('EEEE').format(DateTime.now()),
+                    style: AppText.caveat(
+                      size: 20,
+                      weight: FontWeight.w700,
+                      color: Palette.mossDk,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
 
-        // 6x6 garden grid
+        // 6×6 voxel garden grid. Pointer events that drive placing-mode
+        // hover/commit are captured by the screen-level Listener wrapping
+        // this whole Stack — see the build's root above. The grid itself
+        // owns taps for moves and plant-info opens.
         Positioned(
           top: 170,
-          left: 24,
-          right: 24,
-          child: GardenGrid(
-            placements: placements,
-            entriesById: entriesById,
-            movePendingPlacementId: _movePendingPlacementId,
-            onDrop: (drag, x, y) {
-              _handleDrop(drag, x, y);
-            },
-            onTapPlant: (placement) =>
-                _openPlantInfo(placement, entriesById),
-            onTapEmpty: (x, y) {
-              _handleEmptyTap(x, y);
-            },
+          left: 0,
+          right: 0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AspectRatio(
+                aspectRatio: 1.0,
+                child: VoxelGrid(
+                  key: _voxelKey,
+                  controller: _voxelCtrl,
+                  placements: placements,
+                  entriesById: entriesById,
+                  onTapCell:
+                      _placingPlant == null ? _handleEmptyTap : null,
+                  onTapPlacement: _placingPlant == null
+                      ? (p) => _openPlantInfo(p, entriesById)
+                      : null,
+                  hoverCell: _hoverCell,
+                  placingTier: _placingPlant?.tier,
+                  placingSpeciesId: _placingPlant?.speciesId,
+                  lightTint: lightTint,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _GardenRotateControls(controller: _voxelCtrl),
+              if (kDebugMode) ...[
+                const SizedBox(height: 8),
+                const TimeOfDayDebugBar(),
+              ],
+            ],
           ),
         ),
 
-        // Inventory overlay — slides up above the inventory FAB
+        // Inventory overlay — slides up above the inventory FAB. Hidden in
+        // placing mode (the user already picked a plant).
         Positioned(
           left: 0,
           right: 0,
@@ -195,16 +410,28 @@ class _GardenScreenState extends State<GardenScreen> {
                   groups: groups,
                   placedEntryIds: placedEntryIds,
                   onClose: () => setState(() => _inventoryOpen = false),
+                  onPlantHoldStart: (group, entry) => _enterPlacingMode(
+                    group.tier,
+                    entry.id,
+                    speciesId: entry.plantSpeciesId,
+                  ),
                 ),
               ),
             ),
           ),
         ),
 
-        // Inventory FAB — bottom-left, just above the navbar
+        // (No 2D finger-follower — the in-grid ghost is the species'
+        // real model and reads the user's intent directly.)
+
+        // (No cancel pill — release-off-grid is the implicit cancel for
+        // the hold-and-drag placing gesture.)
+
+        // Inventory FAB — bottom-left, symmetric corner spacing
+        // (left-to-bezel ≈ FAB-bottom-to-navbar-top).
         Positioned(
           left: 20,
-          bottom: 100,
+          bottom: 82,
           child: InventoryFab(
             count: entries.length,
             isOpen: _inventoryOpen,
@@ -222,7 +449,9 @@ class _GardenScreenState extends State<GardenScreen> {
             onPlantTap: _openEntryModal,
           ),
         ),
-      ],
+
+        ],
+      ),
     );
   }
 }
@@ -245,28 +474,24 @@ class _BottomDock extends StatelessWidget {
             left: 0,
             right: 0,
             bottom: 0,
-            child: Column(
-              children: [
-                BottomTabBar(
-                  active: AppTab.garden,
-                  hideMiddle: true,
-                  onTap: onTabChange,
-                ),
-                const HomeIndicator(),
-              ],
+            child: BottomTabBar(
+              active: AppTab.garden,
+              hideMiddle: true,
+              onTap: onTabChange,
             ),
           ),
 
           Positioned(
-            bottom: 60,
+            bottom: 30,
             child: _PlantButton(onTap: onPlantTap),
           ),
 
           const Positioned(
-            bottom: 130,
+            bottom: 100,
             child: DialogueBubble(
               text: 'What did today bring you, friend?',
               fontSize: 17,
+              showTail: false,
             ),
           ),
         ],
@@ -325,12 +550,8 @@ class _PlantButtonState extends State<_PlantButton> {
               ),
             ],
           ),
-          child: Center(
-            child: SizedBox(
-              width: 42,
-              height: 42,
-              child: CustomPaint(painter: _RaisedPlantPainter()),
-            ),
+          child: const Center(
+            child: Text('🌱', style: TextStyle(fontSize: 28)),
           ),
         ),
       ),
@@ -338,18 +559,140 @@ class _PlantButtonState extends State<_PlantButton> {
   }
 }
 
-class _RaisedPlantPainter extends CustomPainter {
+
+/// Rotate ◀ / facing-pill / ▶ row sitting just under the voxel garden grid.
+class _GardenRotateControls extends StatelessWidget {
+  const _GardenRotateControls({required this.controller});
+
+  final VoxelGridController controller;
+
   @override
-  void paint(Canvas canvas, Size size) {
-    drawPlant(
-      canvas,
-      cx: size.width / 2,
-      cy: size.height * 0.82,
-      kind: PlantKind.sprout,
-      scale: 1.5,
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (_, __) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _RotateChip(
+              icon: Icons.rotate_left_rounded,
+              onTap: controller.rotateCCW,
+            ),
+            const SizedBox(width: 14),
+            _FacingPill(facing: controller.facing),
+            const SizedBox(width: 14),
+            _RotateChip(
+              icon: Icons.rotate_right_rounded,
+              onTap: controller.rotateCW,
+            ),
+          ],
+        );
+      },
     );
+  }
+}
+
+class _RotateChip extends StatefulWidget {
+  const _RotateChip({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  State<_RotateChip> createState() => _RotateChipState();
+}
+
+class _RotateChipState extends State<_RotateChip> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: widget.onTap,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: Palette.paperHi,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Palette.inkLine, width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: Palette.inkSoft,
+              offset: Offset(0, _pressed ? 1 : 3),
+            ),
+          ],
+        ),
+        child: Icon(widget.icon, size: 22, color: Palette.mossDk),
+      ),
+    );
+  }
+}
+
+class _FacingPill extends StatelessWidget {
+  const _FacingPill({required this.facing});
+
+  final CardinalDir facing;
+
+  String get _label {
+    switch (facing) {
+      case CardinalDir.north:
+        return 'North';
+      case CardinalDir.east:
+        return 'East';
+      case CardinalDir.south:
+        return 'South';
+      case CardinalDir.west:
+        return 'West';
+    }
+  }
+
+  IconData get _icon {
+    switch (facing) {
+      case CardinalDir.north:
+        return Icons.north_rounded;
+      case CardinalDir.east:
+        return Icons.east_rounded;
+      case CardinalDir.south:
+        return Icons.south_rounded;
+      case CardinalDir.west:
+        return Icons.west_rounded;
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _RaisedPlantPainter old) => false;
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: Palette.paperHi,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Palette.inkLine, width: 1.5),
+        boxShadow: const [
+          BoxShadow(color: Palette.inkSoft, offset: Offset(0, 2)),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(_icon, size: 16, color: Palette.mossDk),
+          const SizedBox(width: 6),
+          Text(
+            _label,
+            style: AppText.caveat(
+              size: 20,
+              weight: FontWeight.w700,
+              color: Palette.mossDk,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

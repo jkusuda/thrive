@@ -59,4 +59,9 @@ class Palette {
   static const seedMid = Color(0xFFC99263);
   static const seedDk = Color(0xFF8B5E37);
   static const seedInk = Color(0xFF5E4A33);
+
+  // Placeholder color used by TierMarker for decorations (until real voxel
+  // assets land in Phase 2). Muted lavender so it reads as obviously
+  // placeholder-y without clashing with the rest of the cozy palette.
+  static const deco = Color(0xFFB68AE0);
 }

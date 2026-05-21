@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +5,7 @@ import '../core/auth_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
 import '../widgets/chunky_button.dart';
+import '../widgets/close_button.dart';
 import 'login_screen.dart';
 import 'onboarding_screen.dart';
 
@@ -91,27 +90,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                   ],
                 ),
                 const Spacer(),
-                GestureDetector(
-                  onTap: () => Navigator.of(context).pop(),
-                  child: Transform.rotate(
-                    angle: 15 * math.pi / 180,
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Palette.paperHi,
-                        border: Border.all(color: Palette.inkLine, width: 1.5),
-                        boxShadow: const [
-                          BoxShadow(color: Palette.inkSoft, offset: Offset(0, 2)),
-                        ],
-                      ),
-                      child: Center(
-                        child: Text('×', style: AppText.caveat(size: 20, color: Palette.mossDk)),
-                      ),
-                    ),
-                  ),
-                ),
+                CircleCloseButton(onTap: () => Navigator.of(context).pop()),
               ],
             ),
           ),

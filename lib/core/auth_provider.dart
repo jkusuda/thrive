@@ -4,6 +4,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _kHasSignedIn = 'has_signed_in';
 
+/// Custom URL scheme used as the OAuth redirect target on mobile platforms.
+/// Must match the intent filter in android/app/src/main/AndroidManifest.xml
+/// and the "Additional Redirect URLs" list in the Supabase dashboard.
+const _mobileOAuthRedirect = 'app.thrive.oauth://login-callback/';
+
 class AuthProvider extends ChangeNotifier {
   User? _user;
   bool _isLoading = true;
@@ -51,12 +56,13 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Supabase OAuth redirect: opens Google consent in the same tab.
-      // After auth, Google → Supabase callback → redirectTo (this app's origin).
-      // On reload, supabase_flutter picks up the session automatically.
+      // On web, redirect back to this origin (e.g. http://localhost:8080).
+      // On mobile, redirect to a custom URL scheme that AndroidManifest.xml
+      // (and the iOS Info.plist when we get there) intercepts and routes
+      // back into the running app via supabase_flutter's deep-link handler.
       await _supabase.auth.signInWithOAuth(
         OAuthProvider.google,
-        redirectTo: kIsWeb ? Uri.base.origin : null,
+        redirectTo: kIsWeb ? Uri.base.origin : _mobileOAuthRedirect,
       );
     } finally {
       _isSigningIn = false;

@@ -1,21 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../theme/palette.dart';
-import 'plant.dart';
+import 'tier_marker.dart';
 
+/// Decorative 2D-iso "plant" stand-in used by the auth-flow scenes
+/// (entry/login/onboarding). The real garden uses VoxelGrid; this is just
+/// a flavor visual rendered as colored placeholder squares on top of the
+/// iso tile floor.
 class PlacedPlant {
   final int i;
   final int j;
-  final PlantKind kind;
-  final Color? tone;
-  final double scale;
+  final Color color;
+  final double size;
 
   const PlacedPlant({
     required this.i,
     required this.j,
-    required this.kind,
-    this.tone,
-    this.scale = 1.0,
+    required this.color,
+    this.size = 24,
   });
 }
 
@@ -165,12 +167,13 @@ class _IsoChunkPainter extends CustomPainter {
     final sorted = [...plants]..sort((a, b) => (a.i + a.j) - (b.i + b.j));
     for (final p in sorted) {
       final c = _tileCenter(ox, oy, p.i, p.j);
-      drawPlant(canvas,
-          cx: c.dx,
-          cy: c.dy,
-          kind: p.kind,
-          tone: p.tone ?? Palette.petalPink,
-          scale: p.scale);
+      drawTierMarker(
+        canvas,
+        cx: c.dx,
+        cy: c.dy - p.size * 0.4,
+        color: p.color,
+        size: p.size,
+      );
     }
 
     final fireflyPositions = [

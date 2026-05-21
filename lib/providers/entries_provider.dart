@@ -2,20 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/auth_provider.dart';
-import '../core/scoring/scorer.dart';
 import '../models/entry.dart';
 import '../services/entries_service.dart';
+import 'profile_provider.dart';
 
 class EntriesProvider extends ChangeNotifier {
-  EntriesProvider(this._auth) {
+  EntriesProvider(this._auth, this._profile) {
     _auth.addListener(_onAuthChanged);
     _hydrate();
   }
 
   final AuthProvider _auth;
+  final ProfileProvider _profile;
   final EntriesService _service = EntriesService(Supabase.instance.client);
 
-  static const _recentLimit = 30;
+  static const _pageSize = 100;
 
   List<Entry> _all = const [];
   bool _isSubmitting = false;
@@ -25,32 +26,19 @@ class EntriesProvider extends ChangeNotifier {
   bool get isSubmitting => _isSubmitting;
   Object? get lastError => _lastError;
 
-  /// Sum of seeds_awarded across all loaded entries.
-  /// (Profiles.coin_balance not yet wired — this is the live total for now.)
-  int get totalSeeds =>
-      _all.fold<int>(0, (sum, e) => sum + e.seedsAwarded);
-
-  List<String> get _recentTexts =>
-      _all.take(_recentLimit).map((e) => e.text).toList(growable: false);
-
   Future<Entry?> submit(String rawText) async {
     final text = rawText.trim();
     if (text.isEmpty) return null;
-    final userId = _auth.user?.id;
-    if (userId == null) return null;
+    if (_auth.user == null) return null;
 
     _isSubmitting = true;
     _lastError = null;
     notifyListeners();
 
     try {
-      final score = scoreEntry(text, _recentTexts);
-      final entry = await _service.insert(
-        userId: userId,
-        text: text,
-        score: score,
-      );
+      final entry = await _service.submit(text);
       _all = [entry, ..._all];
+      _profile.applySeedDelta(entry.seedsAwarded);
       return entry;
     } catch (e) {
       _lastError = e;
@@ -65,7 +53,7 @@ class EntriesProvider extends ChangeNotifier {
     final userId = _auth.user?.id;
     if (userId == null) return;
     try {
-      _all = await _service.fetchAll(userId);
+      _all = await _service.fetchPage(userId, limit: _pageSize);
       notifyListeners();
     } catch (e) {
       _lastError = e;

@@ -11,15 +11,14 @@ import '../widgets/chunky_button.dart';
 import '../widgets/google_sign_in_button.dart';
 import '../widgets/iso_chunk.dart';
 import '../widgets/leaf_accent.dart';
-import '../widgets/plant.dart';
 import '../widgets/sky_scene.dart';
 import '../widgets/step_dots.dart';
 
 const _kOnbPlants = <PlacedPlant>[
-  PlacedPlant(i: 1, j: 1, kind: PlantKind.tree),
-  PlacedPlant(i: 2, j: 3, kind: PlantKind.flower, tone: Palette.clayBlush),
-  PlacedPlant(i: 3, j: 0, kind: PlantKind.bush),
-  PlacedPlant(i: 0, j: 2, kind: PlantKind.sprout),
+  PlacedPlant(i: 1, j: 1, color: Palette.petalYellow),
+  PlacedPlant(i: 2, j: 3, color: Palette.petalPink),
+  PlacedPlant(i: 3, j: 0, color: Palette.mossMid),
+  PlacedPlant(i: 0, j: 2, color: Palette.leafLt),
 ];
 
 /// Full-screen 3-step onboarding flow (Welcome → Notification time → Apple Sign-in).
