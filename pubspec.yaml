@@ -50,5 +50,9 @@ flutter:
 
   assets:
     - assets/models/plants/
+    - assets/models/plants/common/
+    - assets/models/plants/uncommon/
+    - assets/models/plants/rare/
+    - assets/models/plants/exotic/
     - assets/models/decor/
     - assets/models/ground/

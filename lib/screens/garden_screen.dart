@@ -276,6 +276,18 @@ class _GardenScreenState extends State<GardenScreen> {
     final entriesById = {for (final e in entries) e.id: e};
     final lightTint = context.watch<LightingProvider>().state.lightTint;
 
+    // Layout math for the extended-upward grid viewport: the iso square
+    // stays anchored at its original screen Y (170 → 170 + screenWidth)
+    // so the rotate controls and bottom dock don't shift. The widget
+    // itself extends UP to the safe-area top, giving tall plants extra
+    // render space above the iso plane (palm fronds, sunflowers etc.).
+    final mq = MediaQuery.of(context);
+    final safeTop = mq.padding.top;
+    final screenWidth = mq.size.width;
+    const double gridTopOld = 170.0;
+    final double extraTop = (gridTopOld - safeTop).clamp(0.0, double.infinity);
+    final double widgetHeight = screenWidth + extraTop;
+
     return Listener(
       behavior: HitTestBehavior.translucent,
       // Screen-level pointer capture is only active during the
@@ -291,6 +303,59 @@ class _GardenScreenState extends State<GardenScreen> {
       child: Stack(
         children: [
           const SkyScene(),
+
+        // 6×6 voxel garden grid. Painted BEFORE the seed/gear/caption pills
+        // so those UI chips overlay on top of the extended render area.
+        // The widget extends from the safe-area top down to where the iso
+        // square's bottom would sit normally; the iso grid renders in the
+        // bottom (screenWidth × screenWidth) portion via an off-center
+        // perspective shift inside VoxelGrid. Pointer events that drive
+        // placing-mode hover/commit are captured by the screen-level
+        // Listener wrapping this whole Stack — see the build's root above.
+        // The grid itself owns taps for moves and plant-info opens.
+        Positioned(
+          top: safeTop,
+          left: 0,
+          right: 0,
+          child: SizedBox(
+            height: widgetHeight,
+            child: VoxelGrid(
+              key: _voxelKey,
+              controller: _voxelCtrl,
+              placements: placements,
+              entriesById: entriesById,
+              onTapCell:
+                  _placingPlant == null ? _handleEmptyTap : null,
+              onTapPlacement: _placingPlant == null
+                  ? (p) => _openPlantInfo(p, entriesById)
+                  : null,
+              hoverCell: _hoverCell,
+              placingTier: _placingPlant?.tier,
+              placingSpeciesId: _placingPlant?.speciesId,
+              lightTint: lightTint,
+              groundSquareSide: screenWidth,
+            ),
+          ),
+        ),
+
+        // Rotate controls + debug bar — pinned just below where the iso
+        // square bottoms out, so they stay in the same screen position they
+        // had before the grid was extended upward.
+        Positioned(
+          top: gridTopOld + screenWidth + 14,
+          left: 0,
+          right: 0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _GardenRotateControls(controller: _voxelCtrl),
+              if (kDebugMode) ...[
+                const SizedBox(height: 8),
+                const TimeOfDayDebugBar(),
+              ],
+            ],
+          ),
+        ),
 
         // Top-left: seeds counter (swapped from top-right)
         Positioned(
@@ -349,45 +414,6 @@ class _GardenScreenState extends State<GardenScreen> {
                 ),
               ],
             ),
-          ),
-        ),
-
-        // 6×6 voxel garden grid. Pointer events that drive placing-mode
-        // hover/commit are captured by the screen-level Listener wrapping
-        // this whole Stack — see the build's root above. The grid itself
-        // owns taps for moves and plant-info opens.
-        Positioned(
-          top: 170,
-          left: 0,
-          right: 0,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AspectRatio(
-                aspectRatio: 1.0,
-                child: VoxelGrid(
-                  key: _voxelKey,
-                  controller: _voxelCtrl,
-                  placements: placements,
-                  entriesById: entriesById,
-                  onTapCell:
-                      _placingPlant == null ? _handleEmptyTap : null,
-                  onTapPlacement: _placingPlant == null
-                      ? (p) => _openPlantInfo(p, entriesById)
-                      : null,
-                  hoverCell: _hoverCell,
-                  placingTier: _placingPlant?.tier,
-                  placingSpeciesId: _placingPlant?.speciesId,
-                  lightTint: lightTint,
-                ),
-              ),
-              const SizedBox(height: 14),
-              _GardenRotateControls(controller: _voxelCtrl),
-              if (kDebugMode) ...[
-                const SizedBox(height: 8),
-                const TimeOfDayDebugBar(),
-              ],
-            ],
           ),
         ),
 

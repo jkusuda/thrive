@@ -26,36 +26,36 @@ void main() {
   test('groups by species id, not tier', () {
     final groups = groupPlantsForInventory(
       [
-        _entry(id: 'a', tier: QualityTier.common, speciesId: 'common_01'),
-        _entry(id: 'b', tier: QualityTier.common, speciesId: 'common_01'),
-        _entry(id: 'c', tier: QualityTier.common, speciesId: 'common_02'),
+        _entry(id: 'a', tier: QualityTier.common, speciesId: 'common_aloe_vera'),
+        _entry(id: 'b', tier: QualityTier.common, speciesId: 'common_aloe_vera'),
+        _entry(id: 'c', tier: QualityTier.common, speciesId: 'common_bamboo'),
       ],
       {},
     );
     expect(groups.length, 2);
     final byKey = {for (final g in groups) g.groupKey: g};
-    expect(byKey['common_01']!.total, 2);
-    expect(byKey['common_02']!.total, 1);
+    expect(byKey['common_aloe_vera']!.total, 2);
+    expect(byKey['common_bamboo']!.total, 1);
   });
 
   test('groups sort by (tier, displayName)', () {
     final groups = groupPlantsForInventory(
       [
-        _entry(id: 'a', tier: QualityTier.exotic, speciesId: 'exotic_01'),
-        _entry(id: 'b', tier: QualityTier.common, speciesId: 'common_02'),
-        _entry(id: 'c', tier: QualityTier.common, speciesId: 'common_01'),
+        _entry(id: 'a', tier: QualityTier.exotic,  speciesId: 'exotic_purple_mushroom'),
+        _entry(id: 'b', tier: QualityTier.common,  speciesId: 'common_bamboo'),
+        _entry(id: 'c', tier: QualityTier.common,  speciesId: 'common_aloe_vera'),
       ],
       {},
     );
     expect(groups.map((g) => g.groupKey).toList(),
-        ['common_01', 'common_02', 'exotic_01']);
+        ['common_aloe_vera', 'common_bamboo', 'exotic_purple_mushroom']);
   });
 
   test('placedCount counts entries present in placedIds', () {
     final groups = groupPlantsForInventory(
       [
-        _entry(id: 'a', tier: QualityTier.common, speciesId: 'common_01'),
-        _entry(id: 'b', tier: QualityTier.common, speciesId: 'common_01'),
+        _entry(id: 'a', tier: QualityTier.common, speciesId: 'common_aloe_vera'),
+        _entry(id: 'b', tier: QualityTier.common, speciesId: 'common_aloe_vera'),
       ],
       {'a'},
     );
@@ -85,13 +85,13 @@ void main() {
     final older = _entry(
       id: 'a',
       tier: QualityTier.common,
-      speciesId: 'common_01',
+      speciesId: 'common_aloe_vera',
       at: DateTime(2026, 1, 1),
     );
     final newer = _entry(
       id: 'b',
       tier: QualityTier.common,
-      speciesId: 'common_01',
+      speciesId: 'common_aloe_vera',
       at: DateTime(2026, 2, 1),
     );
     final g = groupPlantsForInventory([newer, older], {}).single;

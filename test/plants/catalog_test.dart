@@ -3,12 +3,12 @@ import 'package:thrive/core/plants/plant_species.dart';
 import 'package:thrive/core/scoring/tier.dart';
 
 void main() {
-  test('catalog tier counts (20/20/10/5)', () {
-    expect(speciesForTier(QualityTier.common).length, 20);
-    expect(speciesForTier(QualityTier.uncommon).length, 20);
-    expect(speciesForTier(QualityTier.rare).length, 10);
-    expect(speciesForTier(QualityTier.exotic).length, 5);
-    expect(kPlantSpecies.length, 55);
+  test('catalog tier counts (11/14/8/1)', () {
+    expect(speciesForTier(QualityTier.common).length, 11);
+    expect(speciesForTier(QualityTier.uncommon).length, 14);
+    expect(speciesForTier(QualityTier.rare).length, 8);
+    expect(speciesForTier(QualityTier.exotic).length, 1);
+    expect(kPlantSpecies.length, 34);
   });
 
   test('species ids are unique, lowercase, [a-z0-9_]', () {

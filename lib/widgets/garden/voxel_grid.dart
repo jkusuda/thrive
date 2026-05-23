@@ -103,6 +103,7 @@ class VoxelGrid extends StatefulWidget {
     this.placingTier,
     this.placingSpeciesId,
     this.lightTint = const Color(0xFFFFFFFF),
+    this.groundSquareSide,
   });
 
   final int rows;
@@ -152,6 +153,18 @@ class VoxelGrid extends StatefulWidget {
   /// effect is uniform across grass, plants, soil, and placement cubes — no
   /// per-material plumbing required. See [LightingProvider].
   final Color lightTint;
+
+  /// When set, the renderer treats `(widgetWidth, groundSquareSide)` as the
+  /// "iso square" and lets the widget be taller — the extra vertical space
+  /// above the square renders sky/plants normally (so tall models don't get
+  /// clipped at the widget's top edge). The iso grid stays at the SAME
+  /// screen pixel position it would have in a plain square viewport because
+  /// the projection's horizontal FOV is preserved and the principal point
+  /// is shifted up in NDC by the extra-top fraction.
+  ///
+  /// Null → render normally (centered projection into the full widget,
+  /// today's behavior).
+  final double? groundSquareSide;
 
   @override
   State<VoxelGrid> createState() => _VoxelGridState();
@@ -556,9 +569,10 @@ class _VoxelGridState extends State<VoxelGrid>
     // species) while we were awaiting.
     final stillExpected = widget.placements.any((q) => q.id == p.id);
     if (!stillExpected) return;
-    final scale =
+    final autoFit =
         _derivedPlantScale(model, species.cellWidth, species.cellDepth);
-    if (scale <= 0) return; // degenerate asset; skip render
+    if (autoFit <= 0) return; // degenerate asset; skip render
+    final scale = autoFit * species.displayScale;
     final fx = p.gridX + (species.cellWidth - 1) / 2.0 - cx;
     final fz = p.gridY + (species.cellDepth - 1) / 2.0 - cz;
     final transform = _placeAt(model, fx, _grassTopY, fz, scale: scale);
@@ -679,15 +693,32 @@ class _VoxelGridState extends State<VoxelGrid>
 
   // ── Tap → cell ray pick (C-2.2) ────────────────────────────────────────
 
-  scene3d.PerspectiveCamera _buildCamera(double yaw) {
+  /// Build the camera used for rendering AND for ray-picking, given the
+  /// current viewport [size] and yaw. When `widget.groundSquareSide` is
+  /// set and `< size.height`, the camera (a) widens its vertical FOV so
+  /// horizontal FOV stays calibrated to the square's width (= today's 35°),
+  /// and (b) shifts the projection's principal point down in NDC so the
+  /// camera target lands at the bottom-square's center. The extra space
+  /// above the square then becomes pure render area for tall plants.
+  scene3d.PerspectiveCamera _buildCamera(double yaw, Size size) {
     final cosP = math.cos(_pitch);
     final sinP = math.sin(_pitch);
     final d = _cameraDistance;
-    return scene3d.PerspectiveCamera(
-      position: vm.Vector3(d * cosP * math.sin(yaw), d * sinP, d * cosP * math.cos(yaw)),
+    final groundH =
+        (widget.groundSquareSide != null && widget.groundSquareSide! > 0)
+            ? math.min(widget.groundSquareSide!, size.height)
+            : size.height;
+    final fovYRad = 2 *
+        math.atan(math.tan(_fovDegreesY * math.pi / 360) * size.height / groundH);
+    final extraTop = size.height - groundH;
+    final dyNDC = extraTop > 0 ? extraTop / size.height : 0.0;
+    return _ShiftedPerspectiveCamera(
+      position: vm.Vector3(
+          d * cosP * math.sin(yaw), d * sinP, d * cosP * math.cos(yaw)),
       target: vm.Vector3(0, 0, 0),
       up: vm.Vector3(0, 1, 0),
-      fovRadiansY: _fovDegreesY * math.pi / 180,
+      fovRadiansY: fovYRad,
+      dyNDC: dyNDC,
     );
   }
 
@@ -697,7 +728,7 @@ class _VoxelGridState extends State<VoxelGrid>
   GridCell? _pickCell(Offset localTap, Size size) {
     if (size.isEmpty) return null;
 
-    final camera = _buildCamera(_currentYaw());
+    final camera = _buildCamera(_currentYaw(), size);
 
     // Flutter screen-space (y down) → NDC (y up).
     final nx = 2 * localTap.dx / size.width - 1;
@@ -818,6 +849,7 @@ class _VoxelGridState extends State<VoxelGrid>
                         scene: _scene,
                         yaw: _currentYaw(),
                         dirty: _dirtyToken,
+                        groundSquareSide: widget.groundSquareSide,
                       ),
                       size: Size.infinite,
                     );
@@ -857,6 +889,7 @@ class _VoxelGridPainter extends CustomPainter {
     required this.scene,
     required this.yaw,
     required this.dirty,
+    this.groundSquareSide,
   });
 
   final scene3d.Scene scene;
@@ -866,6 +899,10 @@ class _VoxelGridPainter extends CustomPainter {
   /// to force a repaint when [shouldRepaint] would otherwise see unchanged
   /// scene + yaw.
   final Object dirty;
+
+  /// See [VoxelGrid.groundSquareSide]. Null = render with a centered
+  /// projection into the full widget (today's behavior).
+  final double? groundSquareSide;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -879,11 +916,22 @@ class _VoxelGridPainter extends CustomPainter {
     final cy = d * sinP;
     final cz = d * cosP * math.cos(yaw);
 
-    final camera = scene3d.PerspectiveCamera(
+    final groundH = (groundSquareSide != null && groundSquareSide! > 0)
+        ? math.min(groundSquareSide!, size.height)
+        : size.height;
+    final fovYRad = 2 *
+        math.atan(math.tan(_VoxelGridState._fovDegreesY * math.pi / 360) *
+            size.height /
+            groundH);
+    final extraTop = size.height - groundH;
+    final dyNDC = extraTop > 0 ? extraTop / size.height : 0.0;
+
+    final camera = _ShiftedPerspectiveCamera(
       position: vm.Vector3(cx, cy, cz),
       target: vm.Vector3(0, 0, 0),
       up: vm.Vector3(0, 1, 0),
-      fovRadiansY: _VoxelGridState._fovDegreesY * math.pi / 180,
+      fovRadiansY: fovYRad,
+      dyNDC: dyNDC,
     );
     scene.render(
       camera,
@@ -896,5 +944,33 @@ class _VoxelGridPainter extends CustomPainter {
   bool shouldRepaint(covariant _VoxelGridPainter old) =>
       old.yaw != yaw ||
       old.scene != scene ||
+      old.groundSquareSide != groundSquareSide ||
       !identical(old.dirty, dirty);
+}
+
+/// PerspectiveCamera that applies an NDC-Y translation after the standard
+/// projection × view matrix. Used to shift the rendered scene downward by
+/// [dyNDC] so the camera target lands at a specific bottom-square region
+/// of a taller-than-square viewport. See [VoxelGrid.groundSquareSide].
+class _ShiftedPerspectiveCamera extends scene3d.PerspectiveCamera {
+  _ShiftedPerspectiveCamera({
+    required super.position,
+    required super.target,
+    required super.up,
+    required super.fovRadiansY,
+    required this.dyNDC,
+  });
+
+  /// NDC-Y units to shift the projected image DOWN on screen. 0 = no shift
+  /// (standard centered projection).
+  final double dyNDC;
+
+  @override
+  vm.Matrix4 getViewTransform(Size dimensions) {
+    final base = super.getViewTransform(dimensions);
+    if (dyNDC == 0) return base;
+    final shift = vm.Matrix4.identity()
+      ..translateByDouble(0.0, -dyNDC, 0.0, 1);
+    return shift * base;
+  }
 }
