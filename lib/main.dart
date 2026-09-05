@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app/auth_gate.dart';
 import 'core/auth_provider.dart';
 import 'core/env.dart';
+import 'providers/decorations_provider.dart';
 import 'providers/entries_provider.dart';
 import 'providers/lighting_provider.dart';
 import 'providers/placements_provider.dart';
@@ -26,7 +27,7 @@ Future<void> main() async {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => LightingProvider()),
-        ChangeNotifierProvider(create: (_) => PlantPreviewCache()),
+        ChangeNotifierProvider(create: (_) => ModelPreviewCache()),
         ChangeNotifierProxyProvider<AuthProvider, ProfileProvider>(
           create: (ctx) => ProfileProvider(ctx.read<AuthProvider>()),
           update: (_, auth, prev) => prev ?? ProfileProvider(auth),
@@ -43,6 +44,15 @@ Future<void> main() async {
         ChangeNotifierProxyProvider<AuthProvider, PlacementsProvider>(
           create: (ctx) => PlacementsProvider(ctx.read<AuthProvider>()),
           update: (_, auth, prev) => prev ?? PlacementsProvider(auth),
+        ),
+        ChangeNotifierProxyProvider2<AuthProvider, ProfileProvider,
+            DecorationsProvider>(
+          create: (ctx) => DecorationsProvider(
+            ctx.read<AuthProvider>(),
+            ctx.read<ProfileProvider>(),
+          ),
+          update: (_, auth, profile, prev) =>
+              prev ?? DecorationsProvider(auth, profile),
         ),
       ],
       child: const ThriveApp(),

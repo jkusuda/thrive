@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/decorations/inventory_view.dart';
 import '../../core/inventory_view.dart';
 import '../../core/scoring/tier.dart';
+import '../../models/decoration_item.dart';
 import '../../models/entry.dart';
 import '../../theme/palette.dart';
 import '../../theme/text_styles.dart';
@@ -12,7 +14,8 @@ import '../common/tier_marker.dart';
 enum _InventoryTab { plants, decorations }
 
 class InventoryPanel extends StatefulWidget {
-  final List<InventoryPlantGroup> groups;
+  final List<InventoryPlantGroup> plantGroups;
+  final List<InventoryDecorationGroup> decorationGroups;
   final Set<String> placedEntryIds;
   final VoidCallback onClose;
 
@@ -22,12 +25,20 @@ class InventoryPanel extends StatefulWidget {
   /// the grid; release commits or cancels.
   final void Function(InventoryPlantGroup group, Entry entry)? onPlantHoldStart;
 
+  /// Long-pressed a decoration card with at least one unplaced copy —
+  /// parent enters placing mode for [item] (the oldest unplaced copy of
+  /// the species, see [InventoryDecorationGroup.next]).
+  final void Function(InventoryDecorationGroup group, DecorationItem item)?
+      onDecorationHoldStart;
+
   const InventoryPanel({
     super.key,
-    required this.groups,
+    required this.plantGroups,
+    required this.decorationGroups,
     required this.placedEntryIds,
     required this.onClose,
     this.onPlantHoldStart,
+    this.onDecorationHoldStart,
   });
 
   @override
@@ -38,7 +49,10 @@ class _InventoryPanelState extends State<InventoryPanel> {
   _InventoryTab _tab = _InventoryTab.plants;
 
   int get _totalPlants =>
-      widget.groups.fold<int>(0, (sum, g) => sum + g.total);
+      widget.plantGroups.fold<int>(0, (sum, g) => sum + g.total);
+
+  int get _totalDecorations =>
+      widget.decorationGroups.fold<int>(0, (sum, g) => sum + g.count);
 
   @override
   Widget build(BuildContext context) {
@@ -74,8 +88,6 @@ class _InventoryPanelState extends State<InventoryPanel> {
                     weight: FontWeight.w700,
                     color: Palette.mossDk,
                   )),
-              const SizedBox(width: 6),
-              const Text('🌿', style: TextStyle(fontSize: 16)),
               const Spacer(),
               CircleCloseButton(onTap: widget.onClose),
             ],
@@ -92,7 +104,7 @@ class _InventoryPanelState extends State<InventoryPanel> {
               const SizedBox(width: 8),
               _TabHeader(
                 label: 'Decorations',
-                count: 0,
+                count: _totalDecorations,
                 active: _tab == _InventoryTab.decorations,
                 onTap: () => setState(() => _tab = _InventoryTab.decorations),
               ),
@@ -106,11 +118,15 @@ class _InventoryPanelState extends State<InventoryPanel> {
             child: _tab == _InventoryTab.plants
                 ? _PlantsBody(
                     key: const ValueKey('plants'),
-                    groups: widget.groups,
+                    groups: widget.plantGroups,
                     placedEntryIds: widget.placedEntryIds,
                     onPlantHoldStart: widget.onPlantHoldStart,
                   )
-                : const _DecorationsBody(key: ValueKey('decorations')),
+                : _DecorationsBody(
+                    key: const ValueKey('decorations'),
+                    groups: widget.decorationGroups,
+                    onDecorationHoldStart: widget.onDecorationHoldStart,
+                  ),
           ),
         ],
       ),
@@ -215,16 +231,43 @@ class _PlantsBodyState extends State<_PlantsBody> {
 }
 
 class _DecorationsBody extends StatelessWidget {
-  const _DecorationsBody({super.key});
+  final List<InventoryDecorationGroup> groups;
+  final void Function(InventoryDecorationGroup group, DecorationItem item)?
+      onDecorationHoldStart;
+
+  const _DecorationsBody({
+    super.key,
+    required this.groups,
+    required this.onDecorationHoldStart,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 32),
-      child: Center(
-        child: Text(
-          'No decorations yet — visit the shop to buy some.',
-          style: AppText.patrickHand(size: 14, color: Palette.inkSoft),
+    if (groups.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        child: Center(
+          child: Text(
+            'No decorations yet — visit the shop to buy some.',
+            style: AppText.patrickHand(size: 14, color: Palette.inkSoft),
+          ),
+        ),
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 240),
+      child: GridView.builder(
+        shrinkWrap: true,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.92,
+        ),
+        itemCount: groups.length,
+        itemBuilder: (context, i) => _DecorationCard(
+          group: groups[i],
+          onHoldStart: onDecorationHoldStart,
         ),
       ),
     );
@@ -455,14 +498,88 @@ class _PlantCard extends StatelessWidget {
 
     if (allPlaced || next == null) return cardWithBadges;
 
-    // Long-press to start the hold-and-drag-to-place gesture. Tap alone
-    // does nothing — release without the press threshold is a noop, which
-    // avoids accidental placements when the user is reorganizing the
-    // panel.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onLongPressStart: (_) => onPlantHoldStart?.call(group, next),
       child: cardWithBadges,
+    );
+  }
+}
+
+class _DecorationCard extends StatelessWidget {
+  final InventoryDecorationGroup group;
+  final void Function(InventoryDecorationGroup group, DecorationItem item)?
+      onHoldStart;
+
+  const _DecorationCard({
+    required this.group,
+    required this.onHoldStart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final card = Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF6E5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Palette.mossDk.withValues(alpha: 0.35),
+          width: 1,
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+      child: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: DecorationPreview(
+                decoration: group.species,
+                size: 64,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            group.species.displayName,
+            style: AppText.patrickHand(size: 13, color: Palette.ink),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+
+    final stacked = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        card,
+        if (group.count > 1)
+          Positioned(
+            top: 6,
+            right: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: Palette.paperHi,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Palette.inkLine, width: 1),
+              ),
+              child: Text(
+                '×${group.count}',
+                style: AppText.nunito(
+                  size: 10,
+                  color: Palette.ink,
+                  weight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: (_) => onHoldStart?.call(group, group.next),
+      child: stacked,
     );
   }
 }

@@ -60,33 +60,19 @@ class SeedPill extends StatelessWidget {
   }
 }
 
+/// Pixel-art seed sprite (from [assets/seed_icon.png]). Rendered with
+/// `FilterQuality.none` so it stays crisp at any size.
 class SeedGlyph extends StatelessWidget {
   final double size;
   const SeedGlyph({super.key, this.size = 24});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Image.asset(
+      'assets/seed_icon.png',
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: const RadialGradient(
-          center: Alignment(-0.4, -0.4),
-          colors: [Palette.seedHi, Palette.seedMid, Palette.seedDk],
-          stops: [0, 0.7, 1],
-        ),
-        border: Border.all(color: Palette.seedDk, width: 1.5),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        '✦',
-        style: GoogleFonts.nunito(
-          fontSize: size * 0.55,
-          fontWeight: FontWeight.w800,
-          color: Palette.seedInk,
-        ),
-      ),
+      filterQuality: FilterQuality.none,
     );
   }
 }

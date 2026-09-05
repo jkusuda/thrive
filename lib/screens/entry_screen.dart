@@ -9,8 +9,6 @@ import '../theme/palette.dart';
 import '../theme/text_styles.dart';
 import '../widgets/common/chunky_button.dart';
 import '../widgets/common/iso_chunk.dart';
-import '../widgets/common/leaf_accent.dart';
-import '../widgets/common/seed_accent.dart';
 import '../widgets/common/sky_scene.dart';
 
 class EntryScreen extends StatelessWidget {
@@ -196,8 +194,6 @@ class _NotebookHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const SeedAccent(size: 22),
-          const SizedBox(width: 10),
           Text(
             "Today's entry",
             style: AppText.caveat(
@@ -232,14 +228,6 @@ class _LinedArea extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(child: CustomPaint(painter: _RulePainter())),
-          const Positioned(
-            top: 100,
-            right: 0,
-            child: Opacity(
-              opacity: 0.5,
-              child: LeafAccent(size: 20, rotateDeg: -15),
-            ),
-          ),
           TextField(
             controller: controller,
             autofocus: true,
@@ -316,7 +304,7 @@ class _NotebookFooter extends StatelessWidget {
             opacity: canSubmit ? 1.0 : 0.5,
             child: ChunkyButton(
               variant: ButtonVariant.moss,
-              rotateDeg: -3,
+              rotateDeg: 0,
               onTap: canSubmit ? onSubmit : null,
               child: const Text('Plant it 🌱'),
             ),

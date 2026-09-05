@@ -25,6 +25,10 @@ class Placement {
   final DateTime placedAt;
   final int growthBoostHours;
   final DateTime? lastGratitudeAt;
+  /// Cardinal-aligned yaw, in 90° CCW steps from the authored facing.
+  /// 0 = base, 1 = 90° CCW, 2 = 180°, 3 = 270° CCW. For non-square
+  /// footprints, odd values swap `cellWidth ↔ cellDepth` for collision.
+  final int rotation;
 
   const Placement({
     required this.id,
@@ -35,6 +39,7 @@ class Placement {
     required this.placedAt,
     required this.growthBoostHours,
     required this.lastGratitudeAt,
+    this.rotation = 0,
   });
 
   Duration effectiveAge(DateTime now) =>
@@ -75,6 +80,7 @@ class Placement {
     int? gridY,
     int? growthBoostHours,
     DateTime? lastGratitudeAt,
+    int? rotation,
   }) =>
       Placement(
         id: id,
@@ -85,6 +91,7 @@ class Placement {
         placedAt: placedAt,
         growthBoostHours: growthBoostHours ?? this.growthBoostHours,
         lastGratitudeAt: lastGratitudeAt ?? this.lastGratitudeAt,
+        rotation: rotation ?? this.rotation,
       );
 
   factory Placement.fromJson(Map<String, dynamic> json) => Placement(
@@ -98,6 +105,7 @@ class Placement {
         lastGratitudeAt: json['last_gratitude_at'] == null
             ? null
             : DateTime.parse(json['last_gratitude_at'] as String),
+        rotation: (json['rotation'] as num?)?.toInt() ?? 0,
       );
 
   static Map<String, dynamic> insertJson({

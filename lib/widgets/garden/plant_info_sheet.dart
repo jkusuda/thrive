@@ -22,6 +22,10 @@ class PlantInfoSheet extends StatefulWidget {
   /// placement; the sheet closes via Navigator.pop.
   final VoidCallback onMove;
 
+  /// Called when the user taps "Rotate". Parent enters rotate mode for
+  /// this placement; the sheet closes via Navigator.pop first.
+  final VoidCallback onRotate;
+
   /// Called when the user taps "Tend". Parent opens the journal entry
   /// composer; the sheet closes via Navigator.pop.
   final VoidCallback onTend;
@@ -31,6 +35,7 @@ class PlantInfoSheet extends StatefulWidget {
     required this.placement,
     required this.entry,
     required this.onMove,
+    required this.onRotate,
     required this.onTend,
   });
 
@@ -141,19 +146,26 @@ class _PlantInfoSheetState extends State<PlantInfoSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _ActionButton(
-                    label: 'Unearth',
-                    icon: Icons.delete_outline,
-                    danger: true,
-                    onTap: () async {
-                      await context
-                          .read<PlacementsProvider>()
-                          .remove(placement.id);
-                      if (!context.mounted) return;
+                    label: 'Rotate',
+                    icon: Icons.rotate_90_degrees_cw,
+                    onTap: () {
                       Navigator.of(context).pop();
+                      widget.onRotate();
                     },
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            _ActionButton(
+              label: 'Unearth',
+              icon: Icons.delete_outline,
+              danger: true,
+              onTap: () async {
+                await context.read<PlacementsProvider>().remove(placement.id);
+                if (!context.mounted) return;
+                Navigator.of(context).pop();
+              },
             ),
           ],
         ),

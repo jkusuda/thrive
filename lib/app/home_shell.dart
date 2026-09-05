@@ -15,9 +15,26 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   AppTab _active = AppTab.garden;
 
+  // One-shot intent: when set, the next GardenScreen mount auto-opens the
+  // entry modal then calls back to clear the flag. Drives the seeds-sheet
+  // "Write" action from screens that don't own the entry modal (e.g. shop).
+  bool _pendingOpenEntry = false;
+
   void _setTab(AppTab t) {
     if (t == _active) return;
     setState(() => _active = t);
+  }
+
+  void _requestOpenEntry() {
+    setState(() {
+      _active = AppTab.garden;
+      _pendingOpenEntry = true;
+    });
+  }
+
+  void _consumePendingOpenEntry() {
+    if (!_pendingOpenEntry) return;
+    setState(() => _pendingOpenEntry = false);
   }
 
   @override
@@ -28,10 +45,19 @@ class _HomeShellState extends State<HomeShell> {
         screen = JournalScreen(key: const ValueKey('journal'), onTabChange: _setTab);
         break;
       case AppTab.garden:
-        screen = GardenScreen(key: const ValueKey('garden'), onTabChange: _setTab);
+        screen = GardenScreen(
+          key: const ValueKey('garden'),
+          onTabChange: _setTab,
+          autoOpenEntryOnce: _pendingOpenEntry,
+          onEntryAutoOpenConsumed: _consumePendingOpenEntry,
+        );
         break;
       case AppTab.shop:
-        screen = ShopScreen(key: const ValueKey('shop'), onTabChange: _setTab);
+        screen = ShopScreen(
+          key: const ValueKey('shop'),
+          onTabChange: _setTab,
+          onOpenSeedsWriteEntry: _requestOpenEntry,
+        );
         break;
     }
 

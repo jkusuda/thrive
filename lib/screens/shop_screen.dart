@@ -1,108 +1,30 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../core/decorations/decoration_species.dart';
+import '../providers/decorations_provider.dart';
+import '../providers/profile_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
 import '../widgets/common/chunky_button.dart';
+import '../widgets/common/plant_preview.dart';
+import '../widgets/common/pro_banner.dart';
 import '../widgets/common/seed_pill.dart';
 import '../widgets/common/tab_bar.dart';
-import '../widgets/common/tier_marker.dart';
+import 'pro_screen.dart';
+import 'seeds_screen.dart';
 
 enum _ShopSection { decorations, bundles }
 
-class _Cosmetic {
-  final String name;
-  final String tagline;
-  final int price;
-  final bool owned;
-
-  const _Cosmetic({
-    required this.name,
-    required this.tagline,
-    required this.price,
-    this.owned = false,
-  });
-}
-
-/// Single source of truth for shop decorations. Add new items here to make
-/// them appear on the shelves and in the rotating "Today's pick" carousel.
-const _decorations = <_Cosmetic>[
-  _Cosmetic(
-    name: 'Pebble path',
-    tagline: 'A gentle trail through\nyour garden',
-    price: 30,
-  ),
-  _Cosmetic(
-    name: 'Wooden lantern',
-    tagline: 'A warm glow for your\nevening reflections',
-    price: 60,
-  ),
-  _Cosmetic(
-    name: 'Stone bench',
-    tagline: 'A quiet spot to rest\nand reflect',
-    price: 45,
-    owned: true,
-  ),
-  _Cosmetic(
-    name: 'Mushroom patch',
-    tagline: 'A little cluster of\nforest charm',
-    price: 50,
-  ),
-  _Cosmetic(
-    name: 'Flower bed',
-    tagline: 'Bright blooms for\nbusy days',
-    price: 80,
-  ),
-  _Cosmetic(
-    name: 'Tiny sprout',
-    tagline: 'A first green push\nof spring',
-    price: 20,
-    owned: true,
-  ),
-  _Cosmetic(
-    name: 'Sakura tree',
-    tagline: 'Soft pink blooms for\nspring entries',
-    price: 120,
-  ),
-  _Cosmetic(
-    name: 'Pink bloom',
-    tagline: 'A single petal to mark\nthe little things',
-    price: 40,
-  ),
-  _Cosmetic(
-    name: 'Quiet bush',
-    tagline: 'Round and reliable\ngreenery',
-    price: 35,
-  ),
-  _Cosmetic(
-    name: 'Old oak',
-    tagline: 'Sturdy roots for\nlong reflection',
-    price: 150,
-  ),
-  _Cosmetic(
-    name: 'Garden stones',
-    tagline: 'Tidy edging for\nany corner',
-    price: 25,
-  ),
-  _Cosmetic(
-    name: 'Paper lantern',
-    tagline: 'A softer light for\nlate nights',
-    price: 70,
-  ),
-];
-
+/// A "Today's pick" tile — the decoration plus its discounted price.
 class _FeaturedItem {
-  final String name;
-  final String tagline;
-  final int originalPrice;
-  final int price;
-  const _FeaturedItem({
-    required this.name,
-    required this.tagline,
-    required this.originalPrice,
-    required this.price,
-  });
+  final DecorationSpecies decoration;
+  final int discountedPrice;
+  const _FeaturedItem({required this.decoration, required this.discountedPrice});
+
+  int get originalPrice => decoration.priceSeeds;
 }
 
 /// Today's pick: a daily-seeded random selection of decorations, discounted
@@ -110,34 +32,48 @@ class _FeaturedItem {
 List<_FeaturedItem> _todaysPicks(DateTime now) {
   final seed = now.year * 10000 + now.month * 100 + now.day;
   final rng = math.Random(seed);
-  final pool = [..._decorations]..shuffle(rng);
-  return pool.take(3).map((c) {
-    final discounted = (c.price * 0.7).round();
-    return _FeaturedItem(
-      name: c.name,
-      tagline: c.tagline,
-      originalPrice: c.price,
-      price: discounted,
-    );
+  final pool = [...kDecorationSpecies.values]..shuffle(rng);
+  return pool.take(3).map((d) {
+    final discounted = (d.priceSeeds * 0.7).round();
+    return _FeaturedItem(decoration: d, discountedPrice: discounted);
   }).toList();
 }
 
+/// Seed bundles — names, amounts and prices are intentionally identical to
+/// the ones in the seeds-sheet `_PackRow`s so both surfaces sell the same
+/// SKUs at the same prices. Best-value flag is on the middle pack.
 class _Bundle {
   final String name;
-  final int seeds;
+  final String amount;
   final String price;
-  const _Bundle({required this.name, required this.seeds, required this.price});
+  final bool best;
+  const _Bundle({
+    required this.name,
+    required this.amount,
+    required this.price,
+    this.best = false,
+  });
 }
 
 const _bundles = <_Bundle>[
-  _Bundle(name: 'Small bag', seeds: 100, price: r'$0.99'),
-  _Bundle(name: 'Pouch', seeds: 350, price: r'$2.99'),
-  _Bundle(name: 'Treasure', seeds: 1500, price: r'$9.99'),
+  _Bundle(name: 'Seed pouch', amount: '300', price: r'$0.99'),
+  _Bundle(name: 'Seed basket', amount: '1,800', price: r'$4.99', best: true),
+  _Bundle(name: 'Seed crate', amount: '6,500', price: r'$14.99'),
 ];
 
 class ShopScreen extends StatefulWidget {
   final ValueChanged<AppTab> onTabChange;
-  const ShopScreen({super.key, required this.onTabChange});
+
+  /// Wired by HomeShell. When set, the seeds sheet's "Write" action invokes
+  /// this — typically a shell-level intent that switches to the garden tab
+  /// and pops the entry-creation sheet there.
+  final VoidCallback? onOpenSeedsWriteEntry;
+
+  const ShopScreen({
+    super.key,
+    required this.onTabChange,
+    this.onOpenSeedsWriteEntry,
+  });
 
   @override
   State<ShopScreen> createState() => _ShopScreenState();
@@ -156,6 +92,58 @@ class _ShopScreenState extends State<ShopScreen> {
   void _stepCarousel(int delta) {
     final n = _featured.length;
     setState(() => _carousel = (_carousel + delta + n) % n);
+  }
+
+  void _openSeeds() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x6A2E2A20),
+      useSafeArea: false,
+      builder: (_) => SeedsSheet(onWriteEntry: widget.onOpenSeedsWriteEntry),
+    );
+  }
+
+  /// Buy → confirm → atomic RPC deducts seeds + drops a new row in
+  /// `user_decorations` (inventory state). We stay on the shop tab so the
+  /// user can keep browsing. [priceSeeds] is the actual amount to charge —
+  /// the shelf passes the full catalog price; the spotlight passes the
+  /// discounted price.
+  Future<void> _onBuyDecoration(
+    DecorationSpecies decoration, {
+    required int priceSeeds,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: const Color(0x802E2A20),
+      builder: (_) => _BuyConfirmDialog(
+        decoration: decoration,
+        priceSeeds: priceSeeds,
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await context.read<DecorationsProvider>().buy(
+            decoration,
+            priceSeedsOverride: priceSeeds,
+          );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Added ${decoration.displayName} to inventory'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().toLowerCase().contains('insufficient')
+          ? 'Not enough seeds.'
+          : 'Could not buy: $e';
+      messenger.showSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 
   @override
@@ -191,17 +179,22 @@ class _ShopScreenState extends State<ShopScreen> {
                   total: _featured.length,
                   onPrev: () => _stepCarousel(-1),
                   onNext: () => _stepCarousel(1),
+                  onBuy: (d, p) => _onBuyDecoration(d, priceSeeds: p),
                 ),
                 const SizedBox(height: 20),
                 _SectionTabs(active: _section, onChange: _setSection),
-                const SizedBox(height: 14),
+                const SizedBox(height: 22),
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 220),
                   switchInCurve: Curves.easeOutCubic,
                   transitionBuilder: (child, anim) =>
                       FadeTransition(opacity: anim, child: child),
                   child: _section == _ShopSection.decorations
-                      ? const _DecorationsBody(key: ValueKey('dec'))
+                      ? _DecorationsBody(
+                          key: const ValueKey('dec'),
+                          onBuy: (d, p) =>
+                              _onBuyDecoration(d, priceSeeds: p),
+                        )
                       : const _BundlesBody(key: ValueKey('bun')),
                 ),
               ],
@@ -220,7 +213,13 @@ class _ShopScreenState extends State<ShopScreen> {
           top: MediaQuery.paddingOf(context).top + 30,
           left: 0,
           right: 0,
-          child: const Center(child: SeedPill(amount: 248)),
+          child: Center(
+            child: GestureDetector(
+              onTap: _openSeeds,
+              behavior: HitTestBehavior.opaque,
+              child: const SeedPill(),
+            ),
+          ),
         ),
 
         Positioned(
@@ -317,6 +316,7 @@ class _Spotlight extends StatelessWidget {
   final int total;
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final void Function(DecorationSpecies decoration, int priceSeeds) onBuy;
 
   const _Spotlight({
     required this.item,
@@ -324,6 +324,7 @@ class _Spotlight extends StatelessWidget {
     required this.total,
     required this.onPrev,
     required this.onNext,
+    required this.onBuy,
   });
 
   @override
@@ -368,8 +369,9 @@ class _Spotlight extends StatelessWidget {
                         transitionBuilder: (c, a) =>
                             FadeTransition(opacity: a, child: c),
                         child: _SpotlightContent(
-                          key: ValueKey(item.name),
+                          key: ValueKey(item.decoration.id),
                           item: item,
+                          onBuy: onBuy,
                         ),
                       ),
                     ),
@@ -437,10 +439,12 @@ class _Spotlight extends StatelessWidget {
 
 class _SpotlightContent extends StatelessWidget {
   final _FeaturedItem item;
-  const _SpotlightContent({super.key, required this.item});
+  final void Function(DecorationSpecies decoration, int priceSeeds) onBuy;
+  const _SpotlightContent({super.key, required this.item, required this.onBuy});
 
   @override
   Widget build(BuildContext context) {
+    final decoration = item.decoration;
     return Row(
       children: [
         Container(
@@ -459,7 +463,7 @@ class _SpotlightContent extends StatelessWidget {
               BoxShadow(color: Palette.inkSoft, offset: Offset(0, 2)),
             ],
           ),
-          child: const TierMarker.decoration(size: 56),
+          child: DecorationPreview(decoration: decoration, size: 64),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -467,7 +471,7 @@ class _SpotlightContent extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                item.name,
+                decoration.displayName,
                 style: AppText.caveat(
                   size: 26,
                   weight: FontWeight.w700,
@@ -477,7 +481,7 @@ class _SpotlightContent extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               Text(
-                item.tagline,
+                decoration.tagline,
                 style: AppText.patrickHand(
                   size: 13,
                   color: Palette.ink2,
@@ -485,24 +489,27 @@ class _SpotlightContent extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 9),
-              ChunkyButton(
-                variant: ButtonVariant.clay,
-                size: ButtonSize.sm,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SeedGlyph(size: 14),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${item.originalPrice}',
-                      style: const TextStyle(
-                        decoration: TextDecoration.lineThrough,
-                        decorationThickness: 2,
+              GestureDetector(
+                onTap: () => onBuy(decoration, item.discountedPrice),
+                child: ChunkyButton(
+                  variant: ButtonVariant.clay,
+                  size: ButtonSize.sm,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SeedGlyph(size: 14),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${item.originalPrice}',
+                        style: const TextStyle(
+                          decoration: TextDecoration.lineThrough,
+                          decorationThickness: 2,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text('${item.price} · Buy'),
-                  ],
+                      const SizedBox(width: 6),
+                      Text('${item.discountedPrice} · Buy'),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -666,14 +673,16 @@ class _SectionChip extends StatelessWidget {
 }
 
 class _DecorationsBody extends StatelessWidget {
-  const _DecorationsBody({super.key});
+  final void Function(DecorationSpecies decoration, int priceSeeds) onBuy;
+  const _DecorationsBody({super.key, required this.onBuy});
 
   @override
   Widget build(BuildContext context) {
     const perRow = 3;
-    final rows = <List<_Cosmetic>>[
-      for (var i = 0; i < _decorations.length; i += perRow)
-        _decorations.sublist(i, math.min(i + perRow, _decorations.length)),
+    final all = kDecorationSpecies.values.toList(growable: false);
+    final rows = <List<DecorationSpecies>>[
+      for (var i = 0; i < all.length; i += perRow)
+        all.sublist(i, math.min(i + perRow, all.length)),
     ];
 
     return Padding(
@@ -682,7 +691,7 @@ class _DecorationsBody extends StatelessWidget {
         children: [
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0) const SizedBox(height: 18),
-            _Shelf(items: rows[i]),
+            _Shelf(items: rows[i], onBuy: onBuy),
           ],
         ],
       ),
@@ -693,8 +702,9 @@ class _DecorationsBody extends StatelessWidget {
 class _Shelf extends StatelessWidget {
   static const _slots = 3;
 
-  final List<_Cosmetic> items;
-  const _Shelf({required this.items});
+  final List<DecorationSpecies> items;
+  final void Function(DecorationSpecies decoration, int priceSeeds) onBuy;
+  const _Shelf({required this.items, required this.onBuy});
 
   @override
   Widget build(BuildContext context) {
@@ -706,7 +716,7 @@ class _Shelf extends StatelessWidget {
               if (i > 0) const SizedBox(width: 10),
               Expanded(
                 child: i < items.length
-                    ? _CosmeticTile(item: items[i])
+                    ? _CosmeticTile(decoration: items[i], onBuy: onBuy)
                     : const SizedBox.shrink(),
               ),
             ],
@@ -739,98 +749,73 @@ class _Shelf extends StatelessWidget {
 }
 
 class _CosmeticTile extends StatelessWidget {
-  final _Cosmetic item;
-  const _CosmeticTile({required this.item});
+  final DecorationSpecies decoration;
+  final void Function(DecorationSpecies decoration, int priceSeeds) onBuy;
+  const _CosmeticTile({required this.decoration, required this.onBuy});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Palette.paperHi, Palette.paperLo],
-        ),
-        border: Border.all(color: Palette.inkLine, width: 1.5),
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: const [
-          BoxShadow(color: Palette.inkSoft, offset: Offset(0, 3)),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AspectRatio(
-                aspectRatio: 1,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: item.owned
-                          ? const [Palette.leafChip, Palette.skyMist]
-                          : const [Palette.paperLo, Palette.paperEdge],
-                    ),
-                    border: Border.all(color: Palette.inkSoft, width: 1.5),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Center(
-                    child: TierMarker.decoration(size: 50),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                item.name,
-                style: AppText.patrickHand(size: 13, color: Palette.ink),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const SeedGlyph(size: 12),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${item.price}',
-                    style: AppText.nunito(
-                      size: 12,
-                      weight: FontWeight.w800,
-                      color: Palette.seedInk,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+    return GestureDetector(
+      onTap: () => onBuy(decoration, decoration.priceSeeds),
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Palette.paperHi, Palette.paperLo],
           ),
-          if (item.owned)
-            Positioned(
-              top: 4,
-              right: 4,
+          border: Border.all(color: Palette.inkLine, width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: const [
+            BoxShadow(color: Palette.inkSoft, offset: Offset(0, 3)),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Palette.mossSoft, Palette.mossMid],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Palette.paperLo, Palette.paperEdge],
                   ),
-                  border: Border.all(color: Palette.mossDk),
-                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Palette.inkSoft, width: 1.5),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Text(
-                  'owned',
-                  style: AppText.patrickHand(
-                    size: 10,
-                    color: Palette.paperHi,
-                  ),
+                child: Center(
+                  child: DecorationPreview(decoration: decoration, size: 64),
                 ),
               ),
             ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              decoration.displayName,
+              style: AppText.patrickHand(size: 13, color: Palette.ink),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const SeedGlyph(size: 12),
+                const SizedBox(width: 4),
+                Text(
+                  '${decoration.priceSeeds}',
+                  style: AppText.nunito(
+                    size: 12,
+                    weight: FontWeight.w800,
+                    color: Palette.seedInk,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -843,128 +828,310 @@ class _BundlesBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
+      child: Column(
         children: [
-          for (var i = 0; i < _bundles.length; i++) ...[
-            if (i > 0) const SizedBox(width: 10),
-            Expanded(child: _BundleCard(bundle: _bundles[i], rank: i)),
-          ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < _bundles.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(child: _BundleCard(bundle: _bundles[i])),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          ProBanner(
+            margin: EdgeInsets.zero,
+            onView: () => Navigator.of(context).push<void>(proScreenRoute()),
+          ),
         ],
       ),
     );
   }
 }
 
+/// Vertical bundle card. Same paperHi/ink-border treatment + seed-icon
+/// chip + amount/price text as the seed-sheet `_PackRow`, just stacked into
+/// a column so three fit across the shop's grid. The middle card carries
+/// the same lantern gradient + BEST VALUE flag as the seed sheet.
 class _BundleCard extends StatelessWidget {
   final _Bundle bundle;
-  final int rank;
-  const _BundleCard({required this.bundle, required this.rank});
+  const _BundleCard({required this.bundle});
 
   @override
   Widget build(BuildContext context) {
-    // Bigger stacks for fancier bundles.
-    final seedSize = 22.0 + rank * 6;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 14, 8, 12),
+    final card = Container(
+      padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Palette.paperHi, Palette.paperLo],
-        ),
+        gradient: bundle.best
+            ? const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Palette.paperHi, Palette.lantern],
+              )
+            : null,
+        color: bundle.best ? null : Palette.paperHi,
         border: Border.all(color: Palette.inkLine, width: 1.5),
         borderRadius: BorderRadius.circular(14),
-        boxShadow: const [
-          BoxShadow(color: Palette.inkSoft, offset: Offset(0, 3)),
-        ],
+        boxShadow: bundle.best
+            ? const [
+                BoxShadow(color: Color(0x14000000), offset: Offset(0, 2)),
+                BoxShadow(
+                  color: Color(0x55E8C46A),
+                  offset: Offset(0, 8),
+                  blurRadius: 18,
+                ),
+              ]
+            : const [
+                BoxShadow(color: Color(0x10000000), offset: Offset(0, 2)),
+              ],
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 70,
-            child: CustomPaint(
-              painter: _SeedStackPainter(seedCount: 1 + rank, seedSize: seedSize),
-              size: Size(seedSize * 1.8, 70),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: Palette.paperLo,
+              border: Border.all(color: Palette.inkLine, width: 1.5),
+              borderRadius: BorderRadius.circular(10),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            bundle.name,
-            style: AppText.caveat(
-              size: 20,
-              weight: FontWeight.w700,
-              color: Palette.ink,
-              height: 1,
+            alignment: Alignment.center,
+            child: Image.asset(
+              'assets/seed_icon.png',
+              width: 32,
+              height: 32,
+              filterQuality: FilterQuality.none,
             ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const SeedGlyph(size: 14),
-              const SizedBox(width: 4),
-              Text(
-                '${bundle.seeds}',
-                style: AppText.nunito(
-                  size: 14,
-                  weight: FontWeight.w800,
-                  color: Palette.seedInk,
-                ),
-              ),
-            ],
           ),
           const SizedBox(height: 10),
-          ChunkyButton(
-            variant: ButtonVariant.clay,
-            size: ButtonSize.sm,
-            child: Text(bundle.price),
+          Text(
+            bundle.name,
+            style: AppText.nunito(
+              size: 13,
+              weight: FontWeight.w700,
+              color: Palette.ink,
+              height: 1.1,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 4),
+          RichText(
+            textAlign: TextAlign.center,
+            text: TextSpan(
+              style: AppText.nunito(
+                size: 12,
+                weight: FontWeight.w600,
+                color: Palette.ink2,
+              ),
+              children: [
+                TextSpan(
+                  text: bundle.amount,
+                  style: AppText.nunito(
+                    size: 12,
+                    weight: FontWeight.w800,
+                    color: Palette.ink,
+                  ),
+                ),
+                const TextSpan(text: ' seeds'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: bundle.best ? Palette.clayDk : Palette.paperLo,
+              border: Border.all(
+                color: bundle.best ? Palette.soilLo : Palette.inkLine,
+                width: 1.5,
+              ),
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: const [
+                BoxShadow(color: Color(0x1A000000), offset: Offset(0, 2)),
+              ],
+            ),
+            child: Text(
+              bundle.price,
+              style: AppText.nunito(
+                size: 13,
+                weight: FontWeight.w800,
+                color: bundle.best ? Palette.paperHi : Palette.ink,
+              ),
+            ),
           ),
         ],
       ),
     );
+
+    if (!bundle.best) return card;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        card,
+        Positioned(
+          top: -10,
+          right: 8,
+          child: Transform.rotate(
+            angle: -3 * math.pi / 180,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: Palette.leafChip,
+                border: Border.all(color: Palette.mossDk, width: 1.5),
+                borderRadius: BorderRadius.circular(6),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x14000000), offset: Offset(0, 2)),
+                ],
+              ),
+              child: Text(
+                'BEST',
+                style: AppText.nunito(
+                  size: 9,
+                  weight: FontWeight.w800,
+                  color: Palette.mossDk,
+                ).copyWith(letterSpacing: 0.8),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
-class _SeedStackPainter extends CustomPainter {
-  final int seedCount;
-  final double seedSize;
-  _SeedStackPainter({required this.seedCount, required this.seedSize});
+/// "Are you sure?" sheet shown before charging seeds. Returns true from
+/// `Navigator.pop` when the user confirms, false (or null) when they back
+/// out or tap the barrier.
+class _BuyConfirmDialog extends StatelessWidget {
+  final DecorationSpecies decoration;
+  final int priceSeeds;
+
+  const _BuyConfirmDialog({
+    required this.decoration,
+    required this.priceSeeds,
+  });
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final baseY = size.height - seedSize / 2 - 2;
-    final stackOffsets = [
-      Offset(0, 0),
-      Offset(-8, -seedSize * 0.35),
-      Offset(6, -seedSize * 0.7),
-    ];
-    final highlight = Paint()..color = Palette.seedHi;
-    final mid = Paint()..color = Palette.seedMid;
-    final dk = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = Palette.seedDk
-      ..strokeWidth = 1.5;
-    for (var i = 0; i < seedCount.clamp(1, stackOffsets.length); i++) {
-      final off = stackOffsets[i];
-      final c = Offset(cx + off.dx, baseY + off.dy);
-      // body
-      canvas.drawCircle(c, seedSize / 2, mid);
-      // highlight (top-left arc)
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(c.dx - seedSize * 0.12, c.dy - seedSize * 0.18),
-          width: seedSize * 0.6,
-          height: seedSize * 0.5,
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 40),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Palette.paperHi, Palette.cream],
+          ),
+          border: Border.all(color: Palette.inkLine, width: 1.5),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            const BoxShadow(color: Palette.inkSoft, offset: Offset(0, 4)),
+            BoxShadow(
+              color: const Color(0xFF2E2A20).withValues(alpha: 0.20),
+              offset: const Offset(0, 10),
+              blurRadius: 24,
+            ),
+          ],
         ),
-        highlight,
-      );
-      canvas.drawCircle(c, seedSize / 2, dk);
-    }
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 96,
+              height: 96,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Palette.paperLo, Palette.paperEdge],
+                ),
+                border: Border.all(color: Palette.inkSoft, width: 1.5),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: DecorationPreview(decoration: decoration, size: 80),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              decoration.displayName,
+              style: AppText.caveat(
+                size: 24,
+                weight: FontWeight.w700,
+                color: Palette.ink,
+                height: 1,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Builder(
+              builder: (context) {
+                final balance = context.select<ProfileProvider, int>(
+                  (p) => p.seedBalance,
+                );
+                final canAfford = balance >= priceSeeds;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      canAfford ? 'Are you sure?' : 'Not enough seeds',
+                      style: AppText.patrickHand(
+                        size: 14,
+                        color: Palette.ink2,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChunkyButton(
+                            variant: ButtonVariant.paper,
+                            size: ButtonSize.sm,
+                            onTap: () => Navigator.of(context).pop(false),
+                            child: const Text('Back'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Opacity(
+                            opacity: canAfford ? 1.0 : 0.45,
+                            child: ChunkyButton(
+                              variant: ButtonVariant.clay,
+                              size: ButtonSize.sm,
+                              onTap: canAfford
+                                  ? () => Navigator.of(context).pop(true)
+                                  : null,
+                              child: canAfford
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        const SeedGlyph(size: 14),
+                                        const SizedBox(width: 6),
+                                        Text('$priceSeeds · Confirm'),
+                                      ],
+                                    )
+                                  : const Text('Need more seeds'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant _SeedStackPainter old) =>
-      old.seedCount != seedCount || old.seedSize != seedSize;
 }
 

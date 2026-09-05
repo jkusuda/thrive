@@ -10,10 +10,10 @@
 //     otherwise.
 //   - Resolve a touch position into a grid cell (yaw-aware ray pick).
 //   - Externally-controlled hover highlight (raised + recolored tile) and
-//     "placing mode" preview model driven by `hoverCell`, `placingTier`,
-//     and `placingSpeciesId` props. The placement gesture itself (pointer
-//     tracking, commit, ghost-following-finger) lives in garden_screen.dart
-//     so it can also own the 2D overlay layer.
+//     "placing mode" footprint preview driven by `hoverCell` and
+//     `placingSpecies` props (works for both plants and decorations). The
+//     placement gesture itself (pointer tracking, commit) lives in
+//     garden_screen.dart so it can also own the 2D overlay layer.
 //
 // Coordinates:
 //   - Grid cells are (i, j) where i, j ∈ [0, rows-1] × [0, cols-1].
@@ -31,11 +31,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_scene/scene.dart' as scene3d;
 import 'package:vector_math/vector_math.dart' as vm;
 
+import '../../core/decorations/decoration_species.dart';
+import '../../core/garden_footprint.dart';
+import '../../core/placed_species.dart';
 import '../../core/plants/plant_species.dart';
-import '../../core/scoring/tier.dart';
+import '../../models/decoration_item.dart';
 import '../../models/entry.dart';
 import '../../models/placement.dart';
 import '../../theme/palette.dart';
+
 
 enum CardinalDir { north, east, south, west }
 
@@ -96,14 +100,22 @@ class VoxelGrid extends StatefulWidget {
     this.initialFacing = CardinalDir.south,
     this.controller,
     this.placements = const [],
+    this.decorationPlacements = const [],
     this.entriesById = const {},
     this.onTapCell,
     this.onTapPlacement,
+    this.onTapDecoration,
     this.hoverCell,
-    this.placingTier,
-    this.placingSpeciesId,
+    this.placingSpecies,
+    this.rotatePreviewId,
+    this.rotatePreviewRotation,
+    this.rotatePreviewInvalid = false,
+    this.movePreviewId,
+    this.movePreviewAnchor,
+    this.movePreviewInvalid = false,
     this.lightTint = const Color(0xFFFFFFFF),
     this.groundSquareSide,
+    this.gesturesEnabled = true,
   });
 
   final int rows;
@@ -115,8 +127,12 @@ class VoxelGrid extends StatefulWidget {
   /// translate a touch offset into a grid cell.
   final VoxelGridController? controller;
 
-  /// Placements to render as colored cubes on the grid.
+  /// Plant placements (one per gratitude entry that the user has placed).
   final List<Placement> placements;
+
+  /// Owned decorations that are currently placed on the grid. Inventory
+  /// (unplaced) decorations live in the inventory panel, not the scene.
+  final List<DecorationItem> decorationPlacements;
 
   /// Lookup table: placement.sourceEntryId → Entry (for tier color + tap
   /// callback). Placements whose entry is missing render as a default-tier
@@ -126,25 +142,46 @@ class VoxelGrid extends StatefulWidget {
   /// Fired when the user taps an empty cell.
   final void Function(int gridX, int gridY)? onTapCell;
 
-  /// Fired when the user taps a cell that has a placement on it.
+  /// Fired when the user taps a cell occupied by a plant placement.
   final void Function(Placement placement)? onTapPlacement;
+
+  /// Fired when the user taps a cell occupied by a placed decoration.
+  final void Function(DecorationItem item)? onTapDecoration;
 
   /// Externally-controlled highlighted cell. When non-null, the tile at
   /// (hoverCell.gx, hoverCell.gy) raises slightly and is recolored bright.
   /// Driven by garden_screen.dart's pointer tracker.
   final GridCell? hoverCell;
 
-  /// When non-null, the underlying ground tiles in the species' footprint
-  /// raise to signal where the about-to-be-placed plant will land. The
-  /// tier is kept on the prop (rather than just a bool) so future visual
-  /// treatments (tinting, outline color) can key off it without re-plumbing.
-  final QualityTier? placingTier;
+  /// When non-null, placing mode is active and the underlying ground
+  /// tiles in the species' footprint raise to signal where the about-to-
+  /// be-placed item will land. Same prop is used for both plants and
+  /// decorations — only [PlacedSpecies.cellWidth] / [PlacedSpecies.cellDepth]
+  /// are read here (the ghost model itself isn't rendered separately;
+  /// the raised tile footprint communicates the placement).
+  final PlacedSpecies? placingSpecies;
 
-  /// Species id for the ghost preview. When the resolved species has an
-  /// authored `.glb`, the ghost renders that model at the correct
-  /// footprint and scale. When it doesn't, the ghost falls back to a
-  /// tier-colored cube sized to the species' footprint.
-  final String? placingSpeciesId;
+  /// Rotate-mode preview. When [rotatePreviewId] matches a placement or
+  /// decoration id, that item renders at [rotatePreviewRotation] (0..3)
+  /// instead of its persisted rotation, so the user sees the candidate
+  /// orientation live before confirming. When [rotatePreviewInvalid] is
+  /// true (the rotated footprint is off-grid or overlaps), a translucent
+  /// red box is drawn over the item's footprint to signal it can't be
+  /// confirmed. All three are driven by garden_screen.dart's rotate mode.
+  final String? rotatePreviewId;
+  final int? rotatePreviewRotation;
+  final bool rotatePreviewInvalid;
+
+  /// Move-mode preview. When [movePreviewId] matches a placement or
+  /// decoration id, that item renders at [movePreviewAnchor] (its candidate
+  /// min-corner cell) instead of its persisted position, so the user sees
+  /// the item being carried as they drag. When [movePreviewInvalid] is true
+  /// (the target footprint is off-grid or overlaps), a translucent red box
+  /// is drawn over the target so Confirm can be gated. Driven by
+  /// garden_screen.dart's move mode.
+  final String? movePreviewId;
+  final GridCell? movePreviewAnchor;
+  final bool movePreviewInvalid;
 
   /// RGBA color multiplied onto the rendered scene to simulate an overhead
   /// light source. Neutral white (`0xFFFFFFFF`) leaves the scene unchanged;
@@ -166,9 +203,27 @@ class VoxelGrid extends StatefulWidget {
   /// today's behavior).
   final double? groundSquareSide;
 
+  /// When true, the inner [GestureDetector] reacts to scale (pinch-zoom),
+  /// single-finger pan-when-zoomed, and single-finger swipe-rotate.
+  /// Disabled while the screen owns the pointer layer (placing or moving
+  /// an item) — see garden_screen.dart.
+  final bool gesturesEnabled;
+
   @override
   State<VoxelGrid> createState() => _VoxelGridState();
 }
+
+/// Snapshot of the camera's view state — yaw (facing), zoom, pan, and the
+/// plant-focus NDC-Y shift. Used by [VoxelGridController.snapshotCamera] /
+/// [restoreCamera] so the screen can save the view, push in on a plant, and
+/// animate back to exactly where the user was.
+typedef CameraSnapshot = ({
+  double zoom,
+  double panX,
+  double panZ,
+  double focusDy,
+  CardinalDir facing,
+});
 
 /// Imperative handle to a [VoxelGrid] — lets a parent widget snap the camera
 /// N/E/S/W from outside the subtree AND query the grid's picker.
@@ -196,11 +251,57 @@ class VoxelGridController extends ChangeNotifier {
   /// field directly) so the API stays a simple method.
   GridCell? Function(Offset localOffset, Size widgetSize)? picker;
 
+  /// Camera-control callbacks installed by [VoxelGrid]'s state on attach.
+  /// Parents call the public methods below (NOT these fields directly).
+  Future<void> Function(
+    double worldX,
+    double worldZ, {
+    required double zoom,
+    required double focusDy,
+  })? focusOnWorldImpl;
+  CameraSnapshot Function()? snapshotCameraImpl;
+  Future<void> Function({
+    required double zoom,
+    required double panX,
+    required double panZ,
+    required double focusDy,
+  })? restoreCameraImpl;
+
   /// Translate a touch position (local to the VoxelGrid widget) into a grid
   /// cell, or null if the touch doesn't land on the grid. Returns null when
   /// no VoxelGrid is currently attached.
   GridCell? pickCell(Offset localOffset, Size widgetSize) =>
       picker?.call(localOffset, widgetSize);
+
+  /// Smoothly animate the camera to look at `(worldX, worldZ)` on the ground
+  /// plane at the requested zoom, with an optional NDC-Y shift to lift the
+  /// focused point above bottom-sheet UI (`focusDy` = 0 → no shift; 0.33 →
+  /// scene rendered ~1/3 lower so the focused point sits in the upper third).
+  Future<void> focusOnWorld(
+    double worldX,
+    double worldZ, {
+    required double zoom,
+    required double focusDy,
+  }) async {
+    final f = focusOnWorldImpl;
+    if (f == null) return;
+    await f(worldX, worldZ, zoom: zoom, focusDy: focusDy);
+  }
+
+  /// Capture the current camera state so it can be restored later.
+  CameraSnapshot? snapshotCamera() => snapshotCameraImpl?.call();
+
+  /// Smoothly animate the camera back to a previously-captured state.
+  Future<void> restoreCamera({
+    required double zoom,
+    required double panX,
+    required double panZ,
+    required double focusDy,
+  }) async {
+    final f = restoreCameraImpl;
+    if (f == null) return;
+    await f(zoom: zoom, panX: panX, panZ: panZ, focusDy: focusDy);
+  }
 }
 
 class _VoxelGridState extends State<VoxelGrid>
@@ -219,10 +320,48 @@ class _VoxelGridState extends State<VoxelGrid>
   late CardinalDir _facing;
   VoxelGridController? _attachedController;
 
+  // Live camera-view state. Gestures write these directly; animated
+  // transitions (focusOnWorld / restoreCamera / pinch snap-back) tween
+  // through the _Ctrl pairs below and read via _current* helpers.
+  double _zoom = 1.0;
+  double _zoomFrom = 1.0;
+  double _zoomTo = 1.0;
+  late final AnimationController _zoomCtrl;
+
+  vm.Vector2 _pan = vm.Vector2.zero();
+  vm.Vector2 _panFrom = vm.Vector2.zero();
+  vm.Vector2 _panTo = vm.Vector2.zero();
+  late final AnimationController _panCtrl;
+
+  // NDC-Y shift used by plant-focus to lift the focused world point above
+  // a bottom sheet. 0 = no shift (default). Stacks onto the existing
+  // groundSquareSide shift in _buildCamera.
+  double _focusDyNDC = 0.0;
+  double _focusDyFrom = 0.0;
+  double _focusDyTo = 0.0;
+  late final AnimationController _focusCtrl;
+
+  // Per-gesture scratch (set in _onScaleStart, read in _onScaleUpdate/End).
+  double _scaleStartZoom = 1.0;
+  vm.Vector2 _scaleStartPan = vm.Vector2.zero();
+  Offset _scaleStartFocalLocal = Offset.zero;
+  Offset _singleDragAccum = Offset.zero;
+  bool _gestureWasPinch = false;
+
   // Scene-graph node registry — lets us raise grass tiles on hover and
-  // add/move/remove placement nodes on prop change.
+  // add/move/remove placement nodes on prop change. Plants and decorations
+  // are kept in separate maps because they're diffed against separate
+  // upstream lists; the keys are the row ids (UUIDs from their respective
+  // tables, so collisions are essentially impossible but a separate map
+  // makes the diffing logic clearer either way).
   final Map<(int, int), scene3d.Node> _tileNodes = {};
   final Map<String, scene3d.Node> _placementNodes = {};
+  final Map<String, scene3d.Node> _decorationNodes = {};
+
+  // Translucent red box drawn over an item's footprint while a rotate- or
+  // move-mode preview is invalid (off-grid / overlapping). Null when no
+  // invalid preview is active.
+  scene3d.Node? _previewOverlayNode;
 
   // Cache of loaded `.glb` assets keyed by path. Storing a Future so
   // concurrent requests for the same asset share one parse pass; the
@@ -259,6 +398,20 @@ class _VoxelGridState extends State<VoxelGrid>
   static const double _cameraDistance = 15; // fits the 45°-rotated diagonal
   static const double _fovDegreesY = 35;
 
+  // Pinch-zoom + swipe-rotate tuning. `_minZoom = 1.0` means today's view
+  // (no zoom-out beyond the authored garden). Pan range scales with zoom
+  // so at zoom=1 pan is locked to (0, 0).
+  static const double _minZoom = 1.0;
+  static const double _maxZoom = 3.0;
+  // Single-finger drag at zoom=1 is interpreted as a swipe-rotate intent
+  // on release if horizontal travel exceeds this in px AND dominates
+  // vertical travel by at least the dominance ratio.
+  static const double _swipeRotateThresholdPx = 36.0;
+  static const double _swipeDominanceRatio = 1.5;
+  // After a pinch, if the user lifted at almost-base-zoom, snap cleanly
+  // back to 1.0 so the view doesn't end up trapped a couple % zoomed in.
+  static const double _zoomSnapBackEpsilon = 0.05;
+
   @override
   void initState() {
     super.initState();
@@ -277,9 +430,22 @@ class _VoxelGridState extends State<VoxelGrid>
       _buildGround(),
     ]).then((_) {
       _syncPlacementNodes(widget.placements, widget.entriesById);
+      _syncDecorationNodes(widget.decorationPlacements);
     });
 
     _rotateCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    _zoomCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    _panCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    _focusCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 320),
     );
@@ -294,17 +460,27 @@ class _VoxelGridState extends State<VoxelGrid>
       _detachController();
       _attachController(widget.controller);
     }
+    final previewChanged = widget.rotatePreviewId != old.rotatePreviewId ||
+        widget.rotatePreviewRotation != old.rotatePreviewRotation ||
+        widget.rotatePreviewInvalid != old.rotatePreviewInvalid ||
+        widget.movePreviewId != old.movePreviewId ||
+        widget.movePreviewAnchor != old.movePreviewAnchor ||
+        widget.movePreviewInvalid != old.movePreviewInvalid;
     if (!identical(widget.placements, old.placements) ||
-        !identical(widget.entriesById, old.entriesById)) {
+        !identical(widget.entriesById, old.entriesById) ||
+        previewChanged) {
       _syncPlacementNodes(widget.placements, widget.entriesById);
     }
+    if (!identical(widget.decorationPlacements, old.decorationPlacements) ||
+        previewChanged) {
+      _syncDecorationNodes(widget.decorationPlacements);
+    }
     if (widget.hoverCell != old.hoverCell ||
-        widget.placingTier != old.placingTier ||
-        widget.placingSpeciesId != old.placingSpeciesId) {
-      final species = speciesById(widget.placingSpeciesId);
-      final cells = widget.hoverCell == null || widget.placingTier == null
-          ? const <GridCell>[]
-          : _footprintCells(widget.hoverCell!, species);
+        widget.placingSpecies != old.placingSpecies) {
+      final cells =
+          widget.hoverCell == null || widget.placingSpecies == null
+              ? const <GridCell>[]
+              : _footprintCells(widget.hoverCell!, widget.placingSpecies);
       _setHighlight(cells);
     }
   }
@@ -313,6 +489,9 @@ class _VoxelGridState extends State<VoxelGrid>
     _attachedController = c;
     if (c != null) {
       c.picker = (offset, size) => _pickCell(offset, size);
+      c.focusOnWorldImpl = _focusOnWorld;
+      c.snapshotCameraImpl = _snapshotCamera;
+      c.restoreCameraImpl = _restoreCamera;
       c.addListener(_onControllerChanged);
       _onControllerChanged();
     }
@@ -321,8 +500,10 @@ class _VoxelGridState extends State<VoxelGrid>
   void _detachController() {
     final c = _attachedController;
     if (c != null) {
-      if (identical(c.picker, _pickCell)) c.picker = null;
       c.picker = null;
+      c.focusOnWorldImpl = null;
+      c.snapshotCameraImpl = null;
+      c.restoreCameraImpl = null;
       c.removeListener(_onControllerChanged);
     }
     _attachedController = null;
@@ -368,6 +549,118 @@ class _VoxelGridState extends State<VoxelGrid>
       a += 2 * math.pi;
     }
     return a;
+  }
+
+  // ── Camera-state interpolators ─────────────────────────────────────────
+
+  double _currentZoom() {
+    if (!_zoomCtrl.isAnimating) return _zoom;
+    final t = Curves.easeInOutCubic.transform(_zoomCtrl.value);
+    return _zoomFrom + (_zoomTo - _zoomFrom) * t;
+  }
+
+  vm.Vector2 _currentPan() {
+    if (!_panCtrl.isAnimating) return _pan;
+    final t = Curves.easeInOutCubic.transform(_panCtrl.value);
+    return _panFrom + (_panTo - _panFrom) * t;
+  }
+
+  double _currentFocusDyNDC() {
+    if (!_focusCtrl.isAnimating) return _focusDyNDC;
+    final t = Curves.easeInOutCubic.transform(_focusCtrl.value);
+    return _focusDyFrom + (_focusDyTo - _focusDyFrom) * t;
+  }
+
+  vm.Vector2 _clampPanForZoom(vm.Vector2 want, double zoom) {
+    // At zoom=1, panMax=0 → pan locked to origin (no room to pan since the
+    // whole authored grid is visible). As zoom increases, the user can
+    // pan toward the grid edges.
+    final panMax = (widget.cols / 2.0) * (1 - 1 / zoom);
+    return vm.Vector2(
+      want.x.clamp(-panMax, panMax),
+      want.y.clamp(-panMax, panMax),
+    );
+  }
+
+  vm.Vector2 _clampPan(vm.Vector2 want) => _clampPanForZoom(want, _zoom);
+
+  // ── Animated transitions (used by plant-focus + pinch snap-back) ──────
+
+  Future<void> _animateZoomTo(double target) async {
+    final clamped = target.clamp(_minZoom, _maxZoom);
+    if ((_zoom - clamped).abs() < 1e-4) return;
+    _zoomFrom = _zoom;
+    _zoomTo = clamped;
+    _zoomCtrl.stop();
+    await _zoomCtrl.forward(from: 0);
+    if (!mounted) return;
+    setState(() => _zoom = _zoomTo);
+  }
+
+  /// Animate pan to [target]. Clamping is the caller's responsibility so
+  /// `_focusOnWorld` can clamp against the *target* zoom (which gives a
+  /// wider pan range) rather than the current zoom (which may still be 1).
+  Future<void> _animatePanTo(vm.Vector2 target) async {
+    if ((_pan - target).length < 1e-4) return;
+    _panFrom = _pan.clone();
+    _panTo = target.clone();
+    _panCtrl.stop();
+    await _panCtrl.forward(from: 0);
+    if (!mounted) return;
+    setState(() => _pan = _panTo.clone());
+  }
+
+  Future<void> _animateFocusDyTo(double target) async {
+    if ((_focusDyNDC - target).abs() < 1e-4) return;
+    _focusDyFrom = _focusDyNDC;
+    _focusDyTo = target;
+    _focusCtrl.stop();
+    await _focusCtrl.forward(from: 0);
+    if (!mounted) return;
+    setState(() => _focusDyNDC = _focusDyTo);
+  }
+
+  Future<void> _focusOnWorld(
+    double worldX,
+    double worldZ, {
+    required double zoom,
+    required double focusDy,
+  }) async {
+    // Clamp against the *target* zoom — at zoom=1 the pan range is 0,
+    // so clamping against the current zoom (often 1) would snap the
+    // target back to origin and the focus would never reach the plant.
+    final clampedTarget =
+        _clampPanForZoom(vm.Vector2(worldX, worldZ), zoom);
+    await Future.wait([
+      _animateZoomTo(zoom),
+      _animatePanTo(clampedTarget),
+      _animateFocusDyTo(focusDy),
+    ]);
+  }
+
+  CameraSnapshot _snapshotCamera() {
+    final pan = _currentPan();
+    return (
+      zoom: _currentZoom(),
+      panX: pan.x,
+      panZ: pan.y,
+      focusDy: _currentFocusDyNDC(),
+      facing: _facing,
+    );
+  }
+
+  Future<void> _restoreCamera({
+    required double zoom,
+    required double panX,
+    required double panZ,
+    required double focusDy,
+  }) async {
+    final clampedTarget = _clampPanForZoom(vm.Vector2(panX, panZ), zoom);
+    await Future.wait([
+      _animateZoomTo(zoom),
+      _animatePanTo(clampedTarget),
+      _animateFocusDyTo(focusDy),
+    ]);
   }
 
   // ── Model loading ──────────────────────────────────────────────────────
@@ -476,15 +769,23 @@ class _VoxelGridState extends State<VoxelGrid>
   /// value from [_derivedPlantScale] for plants.
   ///
   /// Vertex flow (right-to-left): inner-translate puts the mesh's
-  /// X/Z-center on origin and bottom on y=0 in local space, then uniform
-  /// scale `(s, s, -s)` converts to world units while flipping Z, then
-  /// translate moves the result to the world position.
+  /// X/Z-center on origin and bottom on y=0 in local space, then an
+  /// optional Y-axis yaw spins the centered model about its own footprint
+  /// center, then uniform scale `(s, s, -s)` converts to world units while
+  /// flipping Z, then translate moves the result to the world position.
+  ///
+  /// [yawRadians] is `rotation * pi/2` for placed items (0 for ground
+  /// tiles). It's applied AFTER the centering translate (so the spin is
+  /// about the model's center, not the world origin) and BEFORE the
+  /// Z-flipping scale — composing the rotation with the flip on the same Z
+  /// axis keeps a UI-CCW step looking CCW on-screen.
   vm.Matrix4 _placeAt(
     _LoadedModel m,
     double worldX,
     double worldGroundY,
     double worldZ, {
     required double scale,
+    double yawRadians = 0,
   }) {
     final centerX = (m.bboxMin.x + m.bboxMax.x) * 0.5;
     final bottomY = m.bboxMin.y;
@@ -492,6 +793,7 @@ class _VoxelGridState extends State<VoxelGrid>
     return vm.Matrix4.identity()
       ..setTranslationRaw(worldX, worldGroundY, worldZ)
       ..scaleByVector3(vm.Vector3(scale, scale, -scale))
+      ..rotateY(yawRadians)
       ..translateByDouble(-centerX, -bottomY, -centerZ, 1);
   }
 
@@ -534,60 +836,223 @@ class _VoxelGridState extends State<VoxelGrid>
       final entry = entriesById[p.sourceEntryId];
       final species = speciesById(entry?.plantSpeciesId);
       final modelPath = species?.modelPath;
+      final rotation = _effectiveRotation(p.id, p.rotation);
+      final (:gx, :gy) = _effectivePosition(p.id, p.gridX, p.gridY);
       if (modelPath != null && species != null) {
         // Real `.glb` path: load (or hit cache) and instantiate. Async,
         // so it lands a frame or two after the placement diff — fine in
         // practice since species without authored models still use the
         // colored-cube fallback below.
-        _syncRealModelPlacement(p, species, modelPath, cx, cz);
+        _syncRealModelNode(
+          id: p.id,
+          gridX: gx,
+          gridY: gy,
+          rotation: rotation,
+          species: species,
+          modelPath: modelPath,
+          cx: cx,
+          cz: cz,
+          nodes: _placementNodes,
+          nodeName: 'placement_${p.id}',
+          stillExpected: () => widget.placements.any((q) => q.id == p.id),
+        );
       } else {
-        _syncFallbackCubePlacement(p, entry, species, cx, cz);
+        _syncFallbackCubeNode(
+          id: p.id,
+          gridX: gx,
+          gridY: gy,
+          rotation: rotation,
+          species: species,
+          cx: cx,
+          cz: cz,
+          color: entry != null
+              ? _vec4FromColor(colorForEntry(entry))
+              : _vec4FromColor(Palette.inkBone),
+          nodes: _placementNodes,
+          nodeName: 'placement_${p.id}',
+        );
       }
     }
 
-    // Remove nodes for placements that no longer exist.
-    final toRemove =
-        _placementNodes.keys.where((id) => !seenIds.contains(id)).toList();
-    for (final id in toRemove) {
-      final node = _placementNodes.remove(id);
-      if (node != null) _scene.remove(node);
-    }
-
+    _pruneNodes(_placementNodes, seenIds);
+    _syncPreviewOverlay();
     _markDirty();
   }
 
-  Future<void> _syncRealModelPlacement(
-    Placement p,
-    PlantSpecies species,
-    String modelPath,
-    double cx,
-    double cz,
-  ) async {
+  void _syncDecorationNodes(List<DecorationItem> items) {
+    final cx = (widget.cols - 1) / 2.0;
+    final cz = (widget.rows - 1) / 2.0;
+    final seenIds = <String>{};
+
+    for (final d in items) {
+      // Skip inventory rows — only placed copies belong on the grid.
+      final gx = d.gridX;
+      final gy = d.gridY;
+      if (gx == null || gy == null) continue;
+      final species = decorationSpeciesById(d.speciesId);
+      if (species == null) continue; // orphan id; render nothing
+      seenIds.add(d.id);
+      final (gx: egx, gy: egy) = _effectivePosition(d.id, gx, gy);
+      _syncRealModelNode(
+        id: d.id,
+        gridX: egx,
+        gridY: egy,
+        rotation: _effectiveRotation(d.id, d.rotation),
+        species: species,
+        modelPath: species.modelPath,
+        cx: cx,
+        cz: cz,
+        nodes: _decorationNodes,
+        nodeName: 'decoration_${d.id}',
+        stillExpected: () =>
+            widget.decorationPlacements.any((q) => q.id == d.id && q.isPlaced),
+      );
+    }
+
+    _pruneNodes(_decorationNodes, seenIds);
+    _syncPreviewOverlay();
+    _markDirty();
+  }
+
+  /// Rotation to render [id] at: the live rotate-mode preview value when
+  /// this item is the one being rotated, otherwise its persisted rotation.
+  int _effectiveRotation(String id, int persisted) =>
+      (widget.rotatePreviewId == id && widget.rotatePreviewRotation != null)
+          ? widget.rotatePreviewRotation!
+          : persisted;
+
+  /// Position to render [id] at: the live move-mode preview anchor when this
+  /// item is the one being moved, otherwise its persisted grid position.
+  ({int gx, int gy}) _effectivePosition(String id, int gridX, int gridY) =>
+      (widget.movePreviewId == id && widget.movePreviewAnchor != null)
+          ? (gx: widget.movePreviewAnchor!.gx, gy: widget.movePreviewAnchor!.gy)
+          : (gx: gridX, gy: gridY);
+
+  /// Add/remove the translucent red footprint box for whichever preview
+  /// (rotate XOR move — they're mutually exclusive) is currently invalid.
+  /// We overlay a blended box (rather than recoloring the shared GLB mesh,
+  /// which is unsafe in flutter_scene) so the model still shows through,
+  /// bathed in red, communicating "can't confirm here".
+  void _syncPreviewOverlay() {
+    if (_previewOverlayNode != null) {
+      _scene.remove(_previewOverlayNode!);
+      _previewOverlayNode = null;
+    }
+    final bool rotateInvalid = widget.rotatePreviewId != null &&
+        widget.rotatePreviewRotation != null &&
+        widget.rotatePreviewInvalid;
+    final bool moveInvalid = widget.movePreviewId != null &&
+        widget.movePreviewAnchor != null &&
+        widget.movePreviewInvalid;
+    if (!rotateInvalid && !moveInvalid) return;
+    final String id =
+        rotateInvalid ? widget.rotatePreviewId! : widget.movePreviewId!;
+
+    // Resolve the item's persisted footprint dims + anchor + rotation
+    // (plant first, then decoration).
+    int? gx, gy, cw, cd, rot;
+    for (final p in widget.placements) {
+      if (p.id != id) continue;
+      final s = speciesById(widget.entriesById[p.sourceEntryId]?.plantSpeciesId);
+      gx = p.gridX;
+      gy = p.gridY;
+      cw = s?.cellWidth ?? 1;
+      cd = s?.cellDepth ?? 1;
+      rot = p.rotation;
+      break;
+    }
+    if (gx == null) {
+      for (final dItem in widget.decorationPlacements) {
+        if (dItem.id != id || dItem.gridX == null || dItem.gridY == null) {
+          continue;
+        }
+        final s = decorationSpeciesById(dItem.speciesId);
+        gx = dItem.gridX;
+        gy = dItem.gridY;
+        cw = s?.cellWidth ?? 1;
+        cd = s?.cellDepth ?? 1;
+        rot = dItem.rotation;
+        break;
+      }
+    }
+    if (gx == null || gy == null) return;
+
+    // Apply the active preview's override: rotate changes the rotation
+    // (anchor fixed); move changes the anchor (rotation fixed).
+    if (rotateInvalid) {
+      rot = widget.rotatePreviewRotation!;
+    } else {
+      gx = widget.movePreviewAnchor!.gx;
+      gy = widget.movePreviewAnchor!.gy;
+    }
+
+    final (:w, :d) = rotatedDims(cw ?? 1, cd ?? 1, rot ?? 0);
+    final cx = (widget.cols - 1) / 2.0;
+    final cz = (widget.rows - 1) / 2.0;
+    final fx = gx + (w - 1) / 2.0 - cx;
+    final fz = gy + (d - 1) / 2.0 - cz;
+    final node = scene3d.Node(
+      name: 'preview_invalid_overlay',
+      mesh: scene3d.Mesh(
+        scene3d.CuboidGeometry(vm.Vector3(w.toDouble(), 1.2, d.toDouble())),
+        _TranslucentUnlitMaterial()
+          ..baseColorFactor = vm.Vector4(0.92, 0.22, 0.22, 0.45),
+      ),
+      localTransform: vm.Matrix4.identity()
+        ..setTranslationRaw(fx, _grassTopY + 0.6, fz),
+    );
+    _scene.add(node);
+    _previewOverlayNode = node;
+  }
+
+  void _pruneNodes(Map<String, scene3d.Node> map, Set<String> keep) {
+    final toRemove = map.keys.where((id) => !keep.contains(id)).toList();
+    for (final id in toRemove) {
+      final node = map.remove(id);
+      if (node != null) _scene.remove(node);
+    }
+  }
+
+  Future<void> _syncRealModelNode({
+    required String id,
+    required int gridX,
+    required int gridY,
+    required int rotation,
+    required PlacedSpecies species,
+    required String modelPath,
+    required double cx,
+    required double cz,
+    required Map<String, scene3d.Node> nodes,
+    required String nodeName,
+    required bool Function() stillExpected,
+  }) async {
     final model = await _loadModel(modelPath);
     if (!mounted || model == null) return;
-    // Bail if this placement was removed (or replaced by a different
-    // species) while we were awaiting.
-    final stillExpected = widget.placements.any((q) => q.id == p.id);
-    if (!stillExpected) return;
+    // Bail if the source row was removed (or replaced) while we were
+    // awaiting the model parse.
+    if (!stillExpected()) return;
     final autoFit =
         _derivedPlantScale(model, species.cellWidth, species.cellDepth);
     if (autoFit <= 0) return; // degenerate asset; skip render
     final scale = autoFit * species.displayScale;
-    final fx = p.gridX + (species.cellWidth - 1) / 2.0 - cx;
-    final fz = p.gridY + (species.cellDepth - 1) / 2.0 - cz;
-    final transform = _placeAt(model, fx, _grassTopY, fz, scale: scale);
-    final existing = _placementNodes[p.id];
+    // Scale fits the model to its authored (cellWidth × cellDepth); the yaw
+    // then spins that fitted footprint, so the effective grid extent uses
+    // the rotation-swapped dims to keep the model centered on its cells.
+    final (:w, :d) = rotatedDims(species.cellWidth, species.cellDepth, rotation);
+    final fx = gridX + (w - 1) / 2.0 - cx;
+    final fz = gridY + (d - 1) / 2.0 - cz;
+    final transform = _placeAt(model, fx, _grassTopY, fz,
+        scale: scale, yawRadians: rotation * math.pi / 2);
+    final existing = nodes[id];
     if (existing == null) {
       final node = scene3d.Node(
-        name: 'placement_${p.id}',
+        name: nodeName,
         mesh: model.mesh,
         localTransform: transform,
       );
       _scene.add(node);
-      _placementNodes[p.id] = node;
+      nodes[id] = node;
     } else {
-      // Mesh swap (species could've changed if the entry was refetched
-      // with a new species id — defensive, shouldn't happen today).
       if (!identical(existing.mesh, model.mesh)) {
         existing.mesh = model.mesh;
       }
@@ -596,27 +1061,29 @@ class _VoxelGridState extends State<VoxelGrid>
     _markDirty();
   }
 
-  void _syncFallbackCubePlacement(
-    Placement p,
-    Entry? entry,
-    PlantSpecies? species,
-    double cx,
-    double cz,
-  ) {
-    final color = entry != null
-        ? _vec4FromColor(colorForEntry(entry))
-        : _vec4FromColor(Palette.inkBone);
-    final w = species?.cellWidth ?? 1;
-    final d = species?.cellDepth ?? 1;
-    final fx = p.gridX + (w - 1) / 2.0 - cx;
-    final fz = p.gridY + (d - 1) / 2.0 - cz;
+  void _syncFallbackCubeNode({
+    required String id,
+    required int gridX,
+    required int gridY,
+    required int rotation,
+    required PlacedSpecies? species,
+    required double cx,
+    required double cz,
+    required vm.Vector4 color,
+    required Map<String, scene3d.Node> nodes,
+    required String nodeName,
+  }) {
+    final (:w, :d) = rotatedDims(
+        species?.cellWidth ?? 1, species?.cellDepth ?? 1, rotation);
+    final fx = gridX + (w - 1) / 2.0 - cx;
+    final fz = gridY + (d - 1) / 2.0 - cz;
     final transform = vm.Matrix4.identity()
       ..setTranslationRaw(fx, _grassTopY + 0.3, fz);
     final geom = vm.Vector3(w * 0.6, 0.6, d * 0.6);
-    final existing = _placementNodes[p.id];
+    final existing = nodes[id];
     if (existing == null) {
       final node = scene3d.Node(
-        name: 'placement_${p.id}',
+        name: nodeName,
         mesh: scene3d.Mesh(
           scene3d.CuboidGeometry(geom),
           scene3d.UnlitMaterial()..baseColorFactor = color,
@@ -624,7 +1091,7 @@ class _VoxelGridState extends State<VoxelGrid>
         localTransform: transform,
       );
       _scene.add(node);
-      _placementNodes[p.id] = node;
+      nodes[id] = node;
     } else {
       existing.localTransform = transform;
       existing.mesh = scene3d.Mesh(
@@ -670,7 +1137,7 @@ class _VoxelGridState extends State<VoxelGrid>
   /// [hover]. The under-finger cell becomes the footprint center (rounded
   /// toward the min corner for even-sided plants), then clamped to keep
   /// the whole footprint on-grid.
-  List<GridCell> _footprintCells(GridCell hover, PlantSpecies? species) {
+  List<GridCell> _footprintCells(GridCell hover, PlacedSpecies? species) {
     final w = species?.cellWidth ?? 1;
     final d = species?.cellDepth ?? 1;
     int anchorX = hover.gx - (w - 1) ~/ 2;
@@ -694,16 +1161,31 @@ class _VoxelGridState extends State<VoxelGrid>
   // ── Tap → cell ray pick (C-2.2) ────────────────────────────────────────
 
   /// Build the camera used for rendering AND for ray-picking, given the
-  /// current viewport [size] and yaw. When `widget.groundSquareSide` is
-  /// set and `< size.height`, the camera (a) widens its vertical FOV so
-  /// horizontal FOV stays calibrated to the square's width (= today's 35°),
-  /// and (b) shifts the projection's principal point down in NDC so the
-  /// camera target lands at the bottom-square's center. The extra space
-  /// above the square then becomes pure render area for tall plants.
-  scene3d.PerspectiveCamera _buildCamera(double yaw, Size size) {
+  /// current viewport [size], yaw, zoom, pan, and an extra NDC-Y shift
+  /// used for plant-focus framing.
+  ///
+  /// `zoom == 1.0` reproduces today's view; higher values push in by
+  /// dividing the orbit distance. `panXZ` shifts both the camera target
+  /// AND the camera position (orbit-around-target), keeping yaw rotation
+  /// centered on the new look-at point. `extraDyNDC` stacks on top of the
+  /// existing `groundSquareSide` shift — NDC-Y translates compose by
+  /// addition since both are post-projection.
+  ///
+  /// When `widget.groundSquareSide` is set and `< size.height`, the
+  /// camera (a) widens its vertical FOV so horizontal FOV stays
+  /// calibrated to the square's width (= today's 35°), and (b) shifts
+  /// the projection's principal point down in NDC so the camera target
+  /// lands at the bottom-square's center.
+  scene3d.PerspectiveCamera _buildCamera({
+    required double yaw,
+    required double zoom,
+    required vm.Vector2 panXZ,
+    required double extraDyNDC,
+    required Size size,
+  }) {
     final cosP = math.cos(_pitch);
     final sinP = math.sin(_pitch);
-    final d = _cameraDistance;
+    final d = _cameraDistance / zoom;
     final groundH =
         (widget.groundSquareSide != null && widget.groundSquareSide! > 0)
             ? math.min(widget.groundSquareSide!, size.height)
@@ -711,33 +1193,49 @@ class _VoxelGridState extends State<VoxelGrid>
     final fovYRad = 2 *
         math.atan(math.tan(_fovDegreesY * math.pi / 360) * size.height / groundH);
     final extraTop = size.height - groundH;
-    final dyNDC = extraTop > 0 ? extraTop / size.height : 0.0;
+    final baseDyNDC = extraTop > 0 ? extraTop / size.height : 0.0;
+    final target = vm.Vector3(panXZ.x, 0, panXZ.y);
+    final orbit = vm.Vector3(
+      d * cosP * math.sin(yaw),
+      d * sinP,
+      d * cosP * math.cos(yaw),
+    );
     return _ShiftedPerspectiveCamera(
-      position: vm.Vector3(
-          d * cosP * math.sin(yaw), d * sinP, d * cosP * math.cos(yaw)),
-      target: vm.Vector3(0, 0, 0),
+      position: target + orbit,
+      target: target,
       up: vm.Vector3(0, 1, 0),
       fovRadiansY: fovYRad,
-      dyNDC: dyNDC,
+      dyNDC: baseDyNDC + extraDyNDC,
     );
   }
 
-  /// Convert a tap (local to the VoxelGrid widget) to a grid cell, or null
-  /// if the tap doesn't land on the grid. Uses the camera matrix that's
-  /// active right now, so rotated views just work.
-  GridCell? _pickCell(Offset localTap, Size size) {
-    if (size.isEmpty) return null;
+  /// Build the camera that matches the *current live* yaw/zoom/pan/focus
+  /// state — used by the renderer, picker, and gesture-time unproject.
+  scene3d.PerspectiveCamera _currentCamera(Size size) => _buildCamera(
+        yaw: _currentYaw(),
+        zoom: _currentZoom(),
+        panXZ: _currentPan(),
+        extraDyNDC: _currentFocusDyNDC(),
+        size: size,
+      );
 
-    final camera = _buildCamera(_currentYaw(), size);
+  /// Unproject a screen position to a 3D point on the grass-top plane
+  /// (y = `_grassTopY`) using the supplied camera. Returns null if the
+  /// ray is parallel to the ground or hits behind the near plane.
+  ///
+  /// NOTE: vector_math's `target.copyInverse(source)` writes source^-1 into
+  /// target — argument order matters, the inverse goes INTO the receiver.
+  vm.Vector3? _unprojectToGround(
+    Offset localTap,
+    Size size,
+    scene3d.PerspectiveCamera camera,
+  ) {
+    if (size.isEmpty) return null;
 
     // Flutter screen-space (y down) → NDC (y up).
     final nx = 2 * localTap.dx / size.width - 1;
     final ny = 1 - 2 * localTap.dy / size.height;
 
-    // Invert the view-projection matrix; unproject points at the near and
-    // far depth planes to define a world-space ray.
-    // NOTE: vector_math's `target.copyInverse(source)` writes source^-1 into
-    // target — argument order matters, the inverse goes INTO the receiver.
     final m = camera.getViewTransform(size);
     final inv = vm.Matrix4.identity();
     final det = inv.copyInverse(m);
@@ -755,21 +1253,31 @@ class _VoxelGridState extends State<VoxelGrid>
         vm.Vector3(farW.x / farW.w, farW.y / farW.w, farW.z / farW.w);
 
     final dir = farP - nearP;
-    if (dir.y.abs() < 1e-6) return null; // ray parallel to ground
+    if (dir.y.abs() < 1e-6) return null;
 
     // Intersect with the grass surface (y = _grassTopY). Grass tiles are 1
     // world unit tall, so picking y=0 would shift the hit point by ~1 cell
     // for the oblique camera angle.
     final t = (_grassTopY - nearP.y) / dir.y;
-    if (t < 0) return null; // hit is behind the near plane
+    if (t < 0) return null;
+    return vm.Vector3(
+      nearP.x + dir.x * t,
+      _grassTopY,
+      nearP.z + dir.z * t,
+    );
+  }
 
-    final hitX = nearP.x + dir.x * t;
-    final hitZ = nearP.z + dir.z * t;
-
+  /// Convert a tap (local to the VoxelGrid widget) to a grid cell, or null
+  /// if the tap doesn't land on the grid. Uses the camera matrix that's
+  /// active right now, so rotated / zoomed / panned views just work.
+  GridCell? _pickCell(Offset localTap, Size size) {
+    if (size.isEmpty) return null;
+    final hit = _unprojectToGround(localTap, size, _currentCamera(size));
+    if (hit == null) return null;
     final cx = (widget.cols - 1) / 2.0;
     final cz = (widget.rows - 1) / 2.0;
-    final i = (hitX + cx).round();
-    final j = (hitZ + cz).round();
+    final i = (hit.x + cx).round();
+    final j = (hit.z + cz).round();
     if (i < 0 || i >= widget.cols || j < 0 || j >= widget.rows) return null;
     return (gx: i, gy: j);
   }
@@ -788,9 +1296,168 @@ class _VoxelGridState extends State<VoxelGrid>
     return null;
   }
 
+  DecorationItem? _decorationAt(int gx, int gy) {
+    for (final item in widget.decorationPlacements) {
+      final ix = item.gridX;
+      final iy = item.gridY;
+      if (ix == null || iy == null) continue;
+      final species = decorationSpeciesById(item.speciesId);
+      final w = species?.cellWidth ?? 1;
+      final h = species?.cellDepth ?? 1;
+      if (gx >= ix && gx < ix + w && gy >= iy && gy < iy + h) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  // ── Scale / pan / swipe-rotate gestures ───────────────────────────────
+
+  void _onScaleStart(ScaleStartDetails d) {
+    // Read live (possibly mid-animation) values so the gesture takes
+    // over exactly where the eye is. Then commit those values back to
+    // the direct fields BEFORE stopping the controllers — otherwise the
+    // visible position would snap to the stale pre-animation value the
+    // moment _zoomCtrl.stop() flips isAnimating to false.
+    final liveZoom = _currentZoom();
+    final livePan = _currentPan();
+    _scaleStartZoom = liveZoom;
+    _scaleStartPan = livePan.clone();
+    _scaleStartFocalLocal = d.localFocalPoint;
+    _singleDragAccum = Offset.zero;
+    _gestureWasPinch = d.pointerCount >= 2;
+    _zoom = liveZoom;
+    _pan = livePan.clone();
+    // Cancel any in-flight zoom/pan animation so the finger wins. Yaw
+    // animation (rotate snap) is intentionally NOT cancelled — letting it
+    // finish while the user is zooming feels natural.
+    _zoomCtrl.stop();
+    _panCtrl.stop();
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails d, Size size) {
+    if (d.pointerCount >= 2) {
+      _gestureWasPinch = true;
+      final newZoom =
+          (_scaleStartZoom * d.scale).clamp(_minZoom, _maxZoom).toDouble();
+      // Focal-point-stable pinch: the world point under the starting
+      // focal point should stay under the current focal point. Compute
+      // both via _unprojectToGround on cameras built at the START pan
+      // (so the math is consistent), one at start zoom and one at the
+      // new zoom — the difference becomes a pan adjustment.
+      final camOld = _buildCamera(
+        yaw: _currentYaw(),
+        zoom: _scaleStartZoom,
+        panXZ: _scaleStartPan,
+        extraDyNDC: _currentFocusDyNDC(),
+        size: size,
+      );
+      final camNew = _buildCamera(
+        yaw: _currentYaw(),
+        zoom: newZoom,
+        panXZ: _scaleStartPan,
+        extraDyNDC: _currentFocusDyNDC(),
+        size: size,
+      );
+      final worldUnderStart =
+          _unprojectToGround(_scaleStartFocalLocal, size, camOld);
+      final worldUnderNow =
+          _unprojectToGround(d.localFocalPoint, size, camNew);
+      vm.Vector2 nextPan = _scaleStartPan;
+      if (worldUnderStart != null && worldUnderNow != null) {
+        nextPan = _scaleStartPan +
+            vm.Vector2(
+              worldUnderStart.x - worldUnderNow.x,
+              worldUnderStart.z - worldUnderNow.z,
+            );
+      }
+      setState(() {
+        _zoom = newZoom;
+        _pan = _clampPanForZoom(nextPan, newZoom);
+      });
+      return;
+    }
+
+    if (_zoom > _minZoom + 1e-3) {
+      // Single-finger pan when zoomed in. World follows finger: the
+      // world point that was under the focal point at gesture start
+      // should remain under it now. Use unprojected ground deltas off
+      // the gesture-start camera for exact correspondence regardless of
+      // yaw / pitch.
+      final camStart = _buildCamera(
+        yaw: _currentYaw(),
+        zoom: _scaleStartZoom,
+        panXZ: _scaleStartPan,
+        extraDyNDC: _currentFocusDyNDC(),
+        size: size,
+      );
+      final worldStart =
+          _unprojectToGround(_scaleStartFocalLocal, size, camStart);
+      final worldNow = _unprojectToGround(d.localFocalPoint, size, camStart);
+      if (worldStart == null || worldNow == null) return;
+      final nextPan = _scaleStartPan +
+          vm.Vector2(
+            worldStart.x - worldNow.x,
+            worldStart.z - worldNow.z,
+          );
+      setState(() {
+        _pan = _clampPan(nextPan);
+      });
+      return;
+    }
+
+    // Single-finger drag at base zoom: accumulate for release-time swipe
+    // classification. No live camera mutation — the rotation is a snap,
+    // not a continuous follow.
+    _singleDragAccum += d.focalPointDelta;
+  }
+
+  void _onScaleEnd(ScaleEndDetails d) {
+    if (!_gestureWasPinch && _zoom <= _minZoom + 1e-3) {
+      // Classify the just-finished single-finger drag.
+      final dx = _singleDragAccum.dx;
+      final dy = _singleDragAccum.dy;
+      if (dx.abs() > _swipeRotateThresholdPx &&
+          dx.abs() > _swipeDominanceRatio * dy.abs()) {
+        // Drag-right → camera orbits CW; drag-left → CCW.
+        if (dx > 0) {
+          if (_attachedController != null) {
+            _attachedController!.rotateCW();
+          } else {
+            _snapTo(_facing.rotatedCW);
+          }
+        } else {
+          if (_attachedController != null) {
+            _attachedController!.rotateCCW();
+          } else {
+            _snapTo(_facing.rotatedCCW);
+          }
+        }
+      }
+    }
+
+    // Snap cleanly back to base zoom if the user lifted within a couple
+    // % of 1.0 — avoids a "stuck slightly zoomed" state.
+    if (_zoom > _minZoom && _zoom < _minZoom + _zoomSnapBackEpsilon) {
+      _animateZoomTo(_minZoom);
+      _animatePanTo(vm.Vector2.zero());
+    }
+
+    _singleDragAccum = Offset.zero;
+    _gestureWasPinch = false;
+  }
+
   void _handleTapUp(TapUpDetails d, Size size) {
     final cell = _pickCell(d.localPosition, size);
     if (cell == null) return;
+    // Decorations win over plants on a cell collision — they're usually
+    // the dominant visual on the tile, and the same cell can't actually
+    // host both today (collision check forbids it).
+    final decoration = _decorationAt(cell.gx, cell.gy);
+    if (decoration != null) {
+      widget.onTapDecoration?.call(decoration);
+      return;
+    }
     final placement = _placementAt(cell.gx, cell.gy);
     if (placement != null) {
       widget.onTapPlacement?.call(placement);
@@ -805,6 +1472,9 @@ class _VoxelGridState extends State<VoxelGrid>
   void dispose() {
     _detachController();
     _rotateCtrl.dispose();
+    _zoomCtrl.dispose();
+    _panCtrl.dispose();
+    _focusCtrl.dispose();
     super.dispose();
   }
 
@@ -833,6 +1503,11 @@ class _VoxelGridState extends State<VoxelGrid>
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) => _handleTapUp(d, size),
+              onScaleStart: widget.gesturesEnabled ? _onScaleStart : null,
+              onScaleUpdate: widget.gesturesEnabled
+                  ? (d) => _onScaleUpdate(d, size)
+                  : null,
+              onScaleEnd: widget.gesturesEnabled ? _onScaleEnd : null,
               child: ColorFiltered(
                 // Multiplicative scene "lighting" — tints grass, plants,
                 // soil, ghost cube, and placement cubes in one pass. Driven
@@ -842,14 +1517,24 @@ class _VoxelGridState extends State<VoxelGrid>
                   BlendMode.modulate,
                 ),
                 child: AnimatedBuilder(
-                  animation: _rotateCtrl,
+                  animation: Listenable.merge(
+                    [_rotateCtrl, _zoomCtrl, _panCtrl, _focusCtrl],
+                  ),
                   builder: (_, __) {
+                    final pan = _currentPan();
                     return CustomPaint(
                       painter: _VoxelGridPainter(
                         scene: _scene,
-                        yaw: _currentYaw(),
+                        buildCamera: _currentCamera,
+                        cameraKey: (
+                          yaw: _currentYaw(),
+                          zoom: _currentZoom(),
+                          panX: pan.x,
+                          panZ: pan.y,
+                          focusDy: _currentFocusDyNDC(),
+                          groundSquareSide: widget.groundSquareSide,
+                        ),
                         dirty: _dirtyToken,
-                        groundSquareSide: widget.groundSquareSide,
                       ),
                       size: Size.infinite,
                     );
@@ -875,6 +1560,15 @@ class _LoadedModel {
   final vm.Vector3 bboxMax;
 }
 
+/// [scene3d.UnlitMaterial] is opaque by default, which would make the
+/// rotate-invalid overlay box occlude the model behind it. Overriding
+/// [isOpaque] routes its draw into the renderer's blended pass so the
+/// box's alpha (`< 1`) lets the model show through, tinted red.
+class _TranslucentUnlitMaterial extends scene3d.UnlitMaterial {
+  @override
+  bool isOpaque() => false;
+}
+
 vm.Vector4 _vec4FromColor(Color c) {
   return vm.Vector4(
     (c.r * 255.0).round() / 255.0,
@@ -887,54 +1581,40 @@ vm.Vector4 _vec4FromColor(Color c) {
 class _VoxelGridPainter extends CustomPainter {
   _VoxelGridPainter({
     required this.scene,
-    required this.yaw,
+    required this.buildCamera,
+    required this.cameraKey,
     required this.dirty,
-    this.groundSquareSide,
   });
 
   final scene3d.Scene scene;
-  final double yaw;
 
-  /// Sentinel that changes when the scene graph mutates outside of yaw — used
-  /// to force a repaint when [shouldRepaint] would otherwise see unchanged
-  /// scene + yaw.
+  /// Closure that builds the camera matching the current live yaw / zoom /
+  /// pan / focus shift. The state owns all the math — the painter just
+  /// calls this with the current canvas size.
+  final scene3d.PerspectiveCamera Function(Size) buildCamera;
+
+  /// All the scalar inputs to [buildCamera] flattened into a record, so
+  /// [shouldRepaint] can do a cheap value comparison without invoking the
+  /// closure or comparing matrices.
+  final ({
+    double yaw,
+    double zoom,
+    double panX,
+    double panZ,
+    double focusDy,
+    double? groundSquareSide,
+  }) cameraKey;
+
+  /// Sentinel that changes when the scene graph mutates outside of the
+  /// camera key — used to force a repaint when [shouldRepaint] would
+  /// otherwise see unchanged camera + scene.
   final Object dirty;
-
-  /// See [VoxelGrid.groundSquareSide]. Null = render with a centered
-  /// projection into the full widget (today's behavior).
-  final double? groundSquareSide;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final pitch = _VoxelGridState._pitch;
-    final d = _VoxelGridState._cameraDistance;
-
-    final cosP = math.cos(pitch);
-    final sinP = math.sin(pitch);
-    final cx = d * cosP * math.sin(yaw);
-    final cy = d * sinP;
-    final cz = d * cosP * math.cos(yaw);
-
-    final groundH = (groundSquareSide != null && groundSquareSide! > 0)
-        ? math.min(groundSquareSide!, size.height)
-        : size.height;
-    final fovYRad = 2 *
-        math.atan(math.tan(_VoxelGridState._fovDegreesY * math.pi / 360) *
-            size.height /
-            groundH);
-    final extraTop = size.height - groundH;
-    final dyNDC = extraTop > 0 ? extraTop / size.height : 0.0;
-
-    final camera = _ShiftedPerspectiveCamera(
-      position: vm.Vector3(cx, cy, cz),
-      target: vm.Vector3(0, 0, 0),
-      up: vm.Vector3(0, 1, 0),
-      fovRadiansY: fovYRad,
-      dyNDC: dyNDC,
-    );
     scene.render(
-      camera,
+      buildCamera(size),
       canvas,
       viewport: Rect.fromLTWH(0, 0, size.width, size.height),
     );
@@ -942,9 +1622,8 @@ class _VoxelGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _VoxelGridPainter old) =>
-      old.yaw != yaw ||
+      old.cameraKey != cameraKey ||
       old.scene != scene ||
-      old.groundSquareSide != groundSquareSide ||
       !identical(old.dirty, dirty);
 }
 

@@ -49,10 +49,24 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/seed_icon.png
+    - assets/example_garden.png
     - assets/models/plants/
     - assets/models/plants/common/
     - assets/models/plants/uncommon/
     - assets/models/plants/rare/
     - assets/models/plants/exotic/
-    - assets/models/decor/
+    - assets/models/decor/rocks/
+    - assets/models/decor/wood/
+    - assets/models/decor/foliage/
+    - assets/models/decor/hedges/
+    - assets/models/decor/fences/
+    - assets/models/decor/furniture/
+    - assets/models/decor/picnic/
+    - assets/models/decor/lighting/
+    - assets/models/decor/playground/
+    - assets/models/decor/props/
+    - assets/models/decor/structures/
+    - assets/models/decor/food/
+    - assets/models/decor/spooky/
     - assets/models/ground/

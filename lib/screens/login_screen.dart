@@ -10,7 +10,6 @@ import '../widgets/auth/apple_sign_in_button.dart';
 import '../widgets/common/seed_pill.dart';
 import '../widgets/auth/google_sign_in_button.dart';
 import '../widgets/common/iso_chunk.dart';
-import '../widgets/common/seed_accent.dart';
 
 const _kLoginPlants = <PlacedPlant>[
   PlacedPlant(i: 1, j: 1, color: Palette.petalYellow),
@@ -149,7 +148,7 @@ class _SaplingDialogue extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SeedAccent(size: 18),
+          const SeedGlyph(size: 18),
           const SizedBox(width: 8),
           Text(
             'Hey — let\'s unlock your garden!',

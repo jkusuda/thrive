@@ -4,10 +4,11 @@ import 'package:provider/provider.dart';
 import '../core/auth_provider.dart';
 import '../theme/palette.dart';
 import '../theme/text_styles.dart';
-import '../widgets/common/chunky_button.dart';
 import '../widgets/common/close_button.dart';
+import '../widgets/common/pro_banner.dart';
 import 'login_screen.dart';
 import 'onboarding_screen.dart';
+import 'pro_screen.dart';
 
 /// Half-sheet hero settings overlay (SettingsV2). Shown via showModalBottomSheet
 /// over the dimmed garden. Height ~460px.
@@ -104,7 +105,13 @@ class _SettingsSheetState extends State<SettingsSheet> {
           const SizedBox(height: 14),
 
           // Pro subscription card
-          const _ProCard(),
+          ProBanner(
+            onView: () {
+              final nav = Navigator.of(context);
+              nav.pop();
+              nav.push<void>(proScreenRoute());
+            },
+          ),
 
           const SizedBox(height: 14),
 
@@ -193,67 +200,6 @@ class _ReminderCard extends StatelessWidget {
             ),
           ),
           _MossToggle(value: on, onChanged: onToggle),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Pro subscription card ────────────────────────────────────────────────────
-
-class _ProCard extends StatelessWidget {
-  const _ProCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Palette.paperLo, Palette.skyMid],
-        ),
-        border: Border.all(color: Palette.inkLine, width: 1.5),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
-          BoxShadow(color: Palette.inkSoft, offset: Offset(0, 3)),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: Palette.clay,
-              border: Border.all(color: Palette.inkLine, width: 1.5),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(
-              child: Text('★', style: AppText.caveat(size: 22)),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Upgrade to Pro', style: AppText.caveat(size: 20)),
-                const SizedBox(height: 2),
-                Text(
-                  'Bigger plots · cloud sync · \$3/mo',
-                  style: AppText.patrickHand(size: 13, color: Palette.ink2),
-                ),
-              ],
-            ),
-          ),
-          ChunkyButton(
-            variant: ButtonVariant.clay,
-            size: ButtonSize.sm,
-            child: const Text('View'),
-          ),
         ],
       ),
     );

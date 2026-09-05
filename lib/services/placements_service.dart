@@ -50,6 +50,19 @@ class PlacementsService {
     return Placement.fromJson(row);
   }
 
+  Future<Placement> rotate({
+    required String id,
+    required int rotation,
+  }) async {
+    final row = await _client
+        .from(_table)
+        .update({'rotation': rotation})
+        .eq('id', id)
+        .select()
+        .single();
+    return Placement.fromJson(row);
+  }
+
   Future<void> remove(String id) async {
     await _client.from(_table).delete().eq('id', id);
   }

@@ -2,6 +2,8 @@ import 'package:flutter/painting.dart';
 
 import '../../models/entry.dart';
 import '../../widgets/common/tier_marker.dart';
+import '../garden_footprint.dart';
+import '../placed_species.dart';
 import '../scoring/tier.dart';
 
 /// A single plant species in the catalog.
@@ -24,13 +26,18 @@ import '../scoring/tier.dart';
 /// auto-fit XZ scale (final render scale = auto_fit_to_XZ × displayScale).
 /// Default 1.0 — use values < 1 to shrink a model that looks oversized
 /// next to its peers; > 1 to grow one that looks too small. Tune visually.
-class PlantSpecies {
+class PlantSpecies implements PlacedSpecies {
+  @override
   final String id;
   final String displayName;
   final QualityTier tier;
+  @override
   final String? modelPath;
+  @override
   final int cellWidth;
+  @override
   final int cellDepth;
+  @override
   final double displayScale;
 
   const PlantSpecies({
@@ -47,20 +54,14 @@ class PlantSpecies {
 }
 
 /// Cells (gx, gy) covered by [species] when placed with its min-corner anchor
-/// at (`anchorX`, `anchorY`). A 1×1 species returns a single cell equal to
-/// the anchor; a 4×4 tree at (2,2) returns the 16-cell square from (2,2) to
-/// (5,5).
+/// at (`anchorX`, `anchorY`). Thin wrapper around [cellsCoveredBy] for
+/// callers that already hold a [PlantSpecies].
 Iterable<({int gx, int gy})> cellsCovered(
   int anchorX,
   int anchorY,
   PlantSpecies species,
-) sync* {
-  for (int dx = 0; dx < species.cellWidth; dx++) {
-    for (int dy = 0; dy < species.cellDepth; dy++) {
-      yield (gx: anchorX + dx, gy: anchorY + dy);
-    }
-  }
-}
+) =>
+    cellsCoveredBy(anchorX, anchorY, species.cellWidth, species.cellDepth);
 
 /// The plant species catalog.
 ///
